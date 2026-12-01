@@ -1,0 +1,48 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Preparar variables locales",
+      "type": "shell",
+      "command": "$example = Join-Path '${workspaceFolder}' 'backend/infracciones-api/.env.example'; $backendEnv = Join-Path '${workspaceFolder}' 'backend/infracciones-api/.env'; $rootEnv = Join-Path '${workspaceFolder}' '.env'; if (-not (Test-Path $backendEnv)) { Copy-Item $example $backendEnv }; if (-not (Test-Path $rootEnv)) { Copy-Item $example $rootEnv }; Write-Host 'Variables locales listas. Revisa backend/infracciones-api/.env antes de continuar.'",
+      "options": { "shell": { "executable": "powershell.exe", "args": ["-NoProfile", "-Command"] } },
+      "problemMatcher": []
+    },
+    {
+      "label": "PostgreSQL: iniciar",
+      "type": "shell",
+      "command": "docker compose up -d postgres_infracciones",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "API: instalar dependencias",
+      "type": "shell",
+      "command": "npm install",
+      "options": { "cwd": "${workspaceFolder}/backend/infracciones-api" },
+      "problemMatcher": []
+    },
+    {
+      "label": "API: iniciar en desarrollo",
+      "type": "shell",
+      "command": "npm run start:dev",
+      "options": { "cwd": "${workspaceFolder}/backend/infracciones-api" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Web: instalar dependencias",
+      "type": "shell",
+      "command": "npm install",
+      "options": { "cwd": "${workspaceFolder}/frontend/infracciones-web" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Web: iniciar en desarrollo",
+      "type": "shell",
+      "command": "npm run dev -- --host 127.0.0.1",
+      "options": { "cwd": "${workspaceFolder}/frontend/infracciones-web" },
+      "problemMatcher": []
+    }
+  ]
+}
+

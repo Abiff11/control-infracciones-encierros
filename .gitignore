@@ -47,8 +47,11 @@ storage/
 Thumbs.db
 desktop.ini
 .vscode/
+!.vscode/
+!.vscode/tasks.json
 .idea/
 
 # Temporales
 .tmp/
 .temp/
+
