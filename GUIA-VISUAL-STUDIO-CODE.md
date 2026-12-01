@@ -15,4 +15,3 @@ Este proyecto se ejecuta como una aplicación web local. Requiere Node.js 22.13 
 La interfaz envía las llamadas `/api` a `http://localhost:3000`. La API usa PostgreSQL en `localhost:5434`. Si es una base nueva, aplica las migraciones desde la carpeta de la API con `npm run migration:run`; el usuario inicial se crea con `npm run seed:admin` después de configurar `ADMIN_EMAIL` y `ADMIN_PASSWORD`.
 
 En cualquier momento puedes seleccionar estas tareas con **Terminal > Ejecutar tarea...**. La carpeta `.vscode` contiene las tareas de arranque del proyecto.
-
