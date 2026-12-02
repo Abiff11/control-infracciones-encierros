@@ -12,6 +12,14 @@ import { Region } from '../../catalogos/entities/region.entity';
 import { Usuario } from '../../usuarios/entities/usuario.entity';
 import { ImportacionInfraccionError } from './importacion-infraccion-error.entity';
 
+export interface DistribucionTerritorialImportacion {
+  idRegion: number;
+  nombreRegion: string;
+  idDelegacion: number;
+  nombreDelegacion: string;
+  filasImportadas: number;
+}
+
 export enum ImportacionInfraccionesEstado {
   PREVIEW = 'PREVIEW',
   IMPORTADA = 'IMPORTADA',
@@ -32,9 +40,16 @@ export class ImportacionInfracciones {
   @Column({ name: 'anio', type: 'int' })
   anio!: number;
 
-  @ManyToOne(() => Region, { nullable: false, eager: false })
+  @ManyToOne(() => Region, { nullable: true, eager: false })
   @JoinColumn({ name: 'id_region' })
-  region!: Region;
+  region!: Region | null;
+
+  @Column({
+    name: 'distribucion_territorial',
+    type: 'jsonb',
+    nullable: true,
+  })
+  distribucionTerritorial!: DistribucionTerritorialImportacion[] | null;
 
   @ManyToOne(() => Delegacion, { nullable: true, eager: false })
   @JoinColumn({ name: 'id_delegacion_default' })

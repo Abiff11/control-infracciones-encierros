@@ -187,10 +187,11 @@ jobs:
           });
           NODE
 
-      - name: Revert and verify nine expected migrations
+      - name: Revert and verify ten expected migrations
         run: |
           set -euo pipefail
           for migration in \
+            EnableMultiregionalImportHistory2030000000000 \
             RegularizeTerritorialCatalog2020000000000 \
             AddActivoToDelegacion2010000000000 \
             ExpandirCamposObservados2000000000000 \
