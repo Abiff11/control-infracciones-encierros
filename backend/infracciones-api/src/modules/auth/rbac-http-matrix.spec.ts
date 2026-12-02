@@ -383,6 +383,60 @@ describe('RBAC HTTP: siete roles y rutas operativas críticas', () => {
     });
   }
 
+  describe('POST /infracciones: validación de captura incompleta', () => {
+    const captura = {
+      infractor: { idSexo: 1, nombre: 'Persona', apellidoPaterno: 'Prueba' },
+      vehiculo: { idClaseVehiculo: 1, idLineaVehiculo: 1, idServicio: 1 },
+      lugarInfraccion: { municipio: 'Oaxaca de Juárez' },
+      infraccion: {
+        idDelegacion: 1,
+        idTipoProcedimiento: 1,
+        idEstatusInfraccion: 1,
+        fechaInfraccion: '2026-11-22',
+        horaInfraccion: '12:00',
+      },
+    };
+
+    it.each(ALL_ROLES)(
+      'rechaza cuerpo vacío para %s sin invocar el servicio',
+      async (role) => {
+        jest.clearAllMocks();
+        const allowed = [
+          ROLES.ADMIN,
+          ROLES.SECCION_PRIMERA,
+          ROLES.INFRACCIONES,
+          ROLES.OPERADOR,
+        ].some((allowedRole) => allowedRole === role);
+
+        await request(app.getHttpServer())
+          .post('/infracciones')
+          .set('x-test-role', role)
+          .send({})
+          .expect(allowed ? 400 : 403);
+
+        expect(infracciones.crearInfraccionCompleta).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      'infractor',
+      'vehiculo',
+      'lugarInfraccion',
+      'infraccion',
+    ] as const)('rechaza bloques ausentes o malformados: %s', async (field) => {
+      jest.clearAllMocks();
+      const payload = { ...captura };
+      for (const value of [undefined, null, [], 'incorrecto', {}]) {
+        await request(app.getHttpServer())
+          .post('/infracciones')
+          .set('x-test-role', ROLES.INFRACCIONES)
+          .send({ ...payload, [field]: value })
+          .expect(400);
+      }
+      expect(infracciones.crearInfraccionCompleta).not.toHaveBeenCalled();
+    });
+  });
+
   it('oculta datos sensibles al rol CONSULTA sin alterar la consulta', async () => {
     jest.clearAllMocks();
     const response = await request(app.getHttpServer())

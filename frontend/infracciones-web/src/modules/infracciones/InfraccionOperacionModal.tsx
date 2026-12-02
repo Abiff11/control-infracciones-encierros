@@ -447,7 +447,9 @@ export function InfraccionOperacionModal({
     }
 
     if (!canPerformOperationForRole(roleName, type)) {
-      return "El rol ENCIERRO solo puede registrar salidas vehiculares.";
+      return roleName?.toUpperCase() === "ENCIERRO"
+        ? "El rol ENCIERRO solo puede registrar salidas vehiculares."
+        : "Tu rol no tiene permiso para registrar esta operación.";
     }
 
     if (isSalidaAnticipada && roleName?.toUpperCase() !== "ENCIERRO") {
@@ -830,7 +832,9 @@ export function InfraccionOperacionModal({
       {item ? <OperationSummary item={item} /> : null}
       {operationRestricted ? (
         <p className="notice notice-error" role="alert">
-          El rol ENCIERRO solo puede registrar salidas vehiculares.
+          {roleName?.toUpperCase() === "ENCIERRO"
+        ? "El rol ENCIERRO solo puede registrar salidas vehiculares."
+        : "Tu rol no tiene permiso para registrar esta operación."}
         </p>
       ) : null}
 

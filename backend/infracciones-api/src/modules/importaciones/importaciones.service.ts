@@ -8,11 +8,13 @@ import {
   type DeepPartial,
   type FindOptionsWhere,
   type ObjectLiteral,
+  Raw,
   Repository,
 } from 'typeorm';
 
 import { ClaseVehiculo } from '../catalogos/entities/clase-vehiculo.entity';
 import { Delegacion } from '../catalogos/entities/delegacion.entity';
+import { resolveDelegacionTerritorial } from '../catalogos/utils/catalogo-territorial';
 import { EstatusInfraccion } from '../catalogos/entities/estatus-infraccion.entity';
 import { LineaVehiculo } from '../catalogos/entities/linea-vehiculo.entity';
 import { MarcaVehiculo } from '../catalogos/entities/marca-vehiculo.entity';
@@ -33,6 +35,7 @@ import {
   ImportacionInfraccionErrorTipo,
 } from './entities/importacion-infraccion-error.entity';
 import {
+  type DistribucionTerritorialImportacion,
   ImportacionInfracciones,
   ImportacionInfraccionesEstado,
   ImportacionInfraccionesModoDuplicados,
@@ -63,6 +66,7 @@ interface CatalogResolutionResult<T> {
 interface ImportRowResult {
   valid: boolean;
   imported: boolean;
+  territorio?: DistribucionTerritorialImportacion;
   omitted: boolean;
   issues: Array<RowIssue & { numeroFila: number }>;
 }
@@ -70,6 +74,8 @@ interface ImportRowResult {
 interface PreviewRowOutput {
   numeroFila: number;
   delegacion: string | null;
+  regionResuelta: string | null;
+  delegacionResuelta: string | null;
   folioInfraccion: string | null;
   fechaInfraccion: string | null;
   horaInfraccion: string;
@@ -103,8 +109,15 @@ export interface ImportacionPreviewResponse {
   erroresPreliminares: Array<RowIssue & { numeroFila: number }>;
 }
 
+export type ImportacionResponse = Omit<
+  ImportacionInfracciones,
+  'creadoPorUsuario'
+> & {
+  creadoPorUsuario: Pick<Usuario, 'idUsuario' | 'nombreUsuario' | 'email'>;
+};
+
 export interface ImportacionDetalleResponse {
-  importacion: ImportacionInfracciones;
+  importacion: ImportacionResponse;
   errores: ImportacionInfraccionError[];
 }
 
@@ -187,6 +200,9 @@ export class ImportacionesService {
     const normalizedRows = mapInfraccionesExcelRows(workbook.rows, dto.anio);
     const officialMotivos = await this.getOfficialMotivosByKey();
 
+    const region = await this.resolveAlcanceTerritorial(dto);
+    const cache = new Map<string, Delegacion | null>();
+    const primeras10Filas: PreviewRowOutput[] = [];
     const unknownMotivos = new Set<string>();
     const errors: Array<RowIssue & { numeroFila: number }> = [];
     const delegaciones = new Set<string>();
@@ -206,7 +222,16 @@ export class ImportacionesService {
         motivos,
       });
 
-      for (const issue of row.issues) {
+      const territorial = await this.resolveDelegacion(row.delegacion, region, cache);
+      const previewRow = this.buildPreviewRow(row);
+      previewRow.regionResuelta = territorial.value?.region.nombreRegion ?? null;
+      previewRow.delegacionResuelta = territorial.value?.nombreDelegacion ?? null;
+      if (territorial.issue) {
+        previewRow.issues = [...previewRow.issues, territorial.issue];
+      }
+      if (primeras10Filas.length < 10) primeras10Filas.push(previewRow);
+
+      for (const issue of previewRow.issues) {
         errors.push({ ...issue, numeroFila: row.numeroFila });
       }
 
@@ -226,9 +251,7 @@ export class ImportacionesService {
       nombreHoja: workbook.nombreHoja,
       totalFilas: workbook.totalFilas,
       columnasDetectadas: workbook.columnasDetectadas,
-      primeras10Filas: normalizedRows
-        .slice(0, 10)
-        .map((row) => this.buildPreviewRow(row)),
+      primeras10Filas,
       conteos: {
         delegacionesDetectadas: delegaciones.size,
         serviciosDetectados: servicios.size,
@@ -253,10 +276,8 @@ export class ImportacionesService {
 
     const workbook = parseInfraccionesWorkbook(file.buffer, file.originalname);
     const normalizedRows = mapInfraccionesExcelRows(workbook.rows, dto.anio);
-    const region = await this.findRegionByIdOrFail(dto.idRegion);
-    const delegacionDefault = dto.idDelegacionDefault
-      ? await this.findDelegacionByIdOrFail(dto.idDelegacionDefault)
-      : null;
+    const region = await this.resolveAlcanceTerritorial(dto);
+    const distribucion = new Map<number, DistribucionTerritorialImportacion>();
     const creator = await this.findUsuarioByIdOrFail(idUsuario);
     const officialMotivos = await this.getOfficialMotivosByKey();
     const importCatalogCaches = this.createImportCatalogCaches(officialMotivos);
@@ -267,7 +288,8 @@ export class ImportacionesService {
       this.importacionesRepository.create({
         anio: dto.anio,
         region,
-        delegacionDefault,
+        delegacionDefault: null,
+        distribucionTerritorial: [],
         nombreArchivo: workbook.nombreArchivo,
         nombreHoja: workbook.nombreHoja,
         totalFilas: workbook.totalFilas,
@@ -278,7 +300,7 @@ export class ImportacionesService {
         estado: ImportacionInfraccionesEstado.PREVIEW,
         modoDuplicados: dto.modoDuplicados,
         crearCatalogosFaltantes: dto.crearCatalogosFaltantes,
-        crearDelegacionesFaltantes: dto.crearDelegacionesFaltantes,
+        crearDelegacionesFaltantes: false,
         creadoPorUsuario: creator,
         fechaImportacion: null,
         observaciones: dto.observaciones?.trim() || null,
@@ -298,7 +320,6 @@ export class ImportacionesService {
             row,
             dto,
             region,
-            delegacionDefault,
             importCatalogCaches,
             existingFolios,
             importedFolios,
@@ -308,6 +329,11 @@ export class ImportacionesService {
 
           filasValidas += result.valid ? 1 : 0;
           filasImportadas += result.imported ? 1 : 0;
+          if (result.imported && result.territorio) {
+            const item = distribucion.get(result.territorio.idDelegacion);
+            if (item) item.filasImportadas += 1;
+            else distribucion.set(result.territorio.idDelegacion, result.territorio);
+          }
           filasConError += result.issues.some(
             (issue) => issue.tipo === RowIssueType.ERROR,
           )
@@ -342,6 +368,7 @@ export class ImportacionesService {
 
       importacion.filasValidas = filasValidas;
       importacion.filasImportadas = filasImportadas;
+      importacion.distribucionTerritorial = [...distribucion.values()];
       importacion.filasConError = filasConError;
       importacion.filasOmitidas = filasOmitidas;
       importacion.estado =
@@ -363,6 +390,7 @@ export class ImportacionesService {
           idImportacionInfracciones: importacion.idImportacionInfracciones,
           anio: importacion.anio,
           idRegion: importacion.region?.idRegion ?? null,
+          distribucionTerritorial: importacion.distribucionTerritorial,
           totalRegistros: importacion.totalFilas,
           totalInsertados: importacion.filasImportadas,
           totalErrores: importacion.filasConError,
@@ -371,6 +399,11 @@ export class ImportacionesService {
 
       return this.findByIdOrFail(importacion.idImportacionInfracciones);
     } catch (error) {
+      importacion.filasValidas = filasValidas;
+      importacion.filasImportadas = filasImportadas;
+      importacion.filasConError = filasConError;
+      importacion.filasOmitidas = filasOmitidas;
+      importacion.distribucionTerritorial = [...distribucion.values()];
       importacion.estado = ImportacionInfraccionesEstado.FALLIDA;
       importacion.observaciones = this.appendObservation(
         importacion.observaciones,
@@ -386,7 +419,7 @@ export class ImportacionesService {
 
   async findAll(
     query: ImportacionInfraccionesQueryDto,
-  ): Promise<ImportacionInfracciones[]> {
+  ): Promise<ImportacionResponse[]> {
     const where: FindOptionsWhere<ImportacionInfracciones> = {};
 
     if (query.anio !== undefined) {
@@ -405,8 +438,25 @@ export class ImportacionesService {
       where.delegacionDefault = { idDelegacion: query.idDelegacion };
     }
 
-    return this.importacionesRepository.find({
-      where,
+    const importaciones = await this.importacionesRepository.find({
+      where: query.idRegion || query.idDelegacion
+        ? [
+            where,
+            {
+              ...(query.anio !== undefined ? { anio: query.anio } : {}),
+              ...(query.estado ? { estado: query.estado } : {}),
+              distribucionTerritorial: Raw(
+                (alias) => `${alias} @> :territorio`,
+                {
+                  territorio: JSON.stringify([{
+                    ...(query.idRegion ? { idRegion: query.idRegion } : {}),
+                    ...(query.idDelegacion ? { idDelegacion: query.idDelegacion } : {}),
+                  }]),
+                },
+              ),
+            },
+          ]
+        : where,
       relations: {
         region: true,
         delegacionDefault: true,
@@ -416,6 +466,7 @@ export class ImportacionesService {
         fechaCreacion: 'DESC',
       },
     });
+    return importaciones.map((importacion) => this.toResponse(importacion));
   }
 
   async findByIdOrFail(
@@ -442,16 +493,23 @@ export class ImportacionesService {
     );
 
     return {
-      importacion,
+      importacion: this.toResponse(importacion),
       errores: importacion.errores,
+    };
+  }
+
+  private toResponse(importacion: ImportacionInfracciones): ImportacionResponse {
+    const { idUsuario, nombreUsuario, email } = importacion.creadoPorUsuario;
+    return {
+      ...importacion,
+      creadoPorUsuario: { idUsuario, nombreUsuario, email },
     };
   }
 
   private async processRow(params: {
     row: NormalizedInfraccionesExcelRow;
     dto: ConfirmarInfraccionesExcelDto;
-    region: Region;
-    delegacionDefault: Delegacion | null;
+    region: Region | null;
     importCatalogCaches: ImportCatalogCaches;
     existingFolios: Set<string>;
     importedFolios: Set<string>;
@@ -538,8 +596,6 @@ export class ImportacionesService {
     const resolvedDelegacion = await this.resolveDelegacion(
       params.row.delegacion,
       params.region,
-      params.dto.crearDelegacionesFaltantes,
-      params.delegacionDefault,
       params.importCatalogCaches.delegaciones,
     );
     if (resolvedDelegacion.issue) {
@@ -547,6 +603,10 @@ export class ImportacionesService {
         ...resolvedDelegacion.issue,
         numeroFila: params.row.numeroFila,
       });
+    }
+
+    if (!resolvedDelegacion.value) {
+      return { valid: false, imported: false, omitted: false, issues };
     }
 
     const resolvedSexo = await this.resolveSimpleCatalog(
@@ -804,6 +864,13 @@ export class ImportacionesService {
     return {
       valid: true,
       imported: true,
+      territorio: {
+        idRegion: resolvedDelegacion.value.region.idRegion,
+        nombreRegion: resolvedDelegacion.value.region.nombreRegion,
+        idDelegacion: resolvedDelegacion.value.idDelegacion,
+        nombreDelegacion: resolvedDelegacion.value.nombreDelegacion,
+        filasImportadas: 1,
+      },
       omitted: false,
       issues,
     };
@@ -879,106 +946,58 @@ export class ImportacionesService {
     return { motivos, issues };
   }
 
+  private async resolveAlcanceTerritorial(
+    dto: PreviewInfraccionesExcelDto | ConfirmarInfraccionesExcelDto,
+  ): Promise<Region | null> {
+    if (dto.crearDelegacionesFaltantes || dto.idDelegacionDefault !== undefined) {
+      throw new BadRequestException(
+        'No se permite crear delegaciones ni asignar una delegacion default. Corrige el archivo.',
+      );
+    }
+    return dto.idRegion === undefined
+      ? null
+      : this.findRegionByIdOrFail(dto.idRegion);
+  }
+
   private async resolveDelegacion(
     delegacionName: string | null,
-    region: Region,
-    crearDelegacionesFaltantes: boolean,
-    delegacionDefault: Delegacion | null,
+    region: Region | null,
     cache: CatalogCache<Delegacion>,
   ): Promise<CatalogResolutionResult<Delegacion>> {
-    if (!delegacionName && delegacionDefault) {
-      return { value: delegacionDefault, created: false };
-    }
-
-    const normalizedName = delegacionName
-      ? delegacionName.trim().toUpperCase()
-      : null;
-
-    if (!normalizedName) {
-      return {
-        value: null,
-        created: false,
-        issue: {
-          tipo: RowIssueType.ERROR,
-          campo: 'delegacion',
-          valor: null,
-          mensaje:
-            'La fila no tiene delegacion y no existe una delegacion default.',
-        },
-      };
-    }
-
-    const cacheKey = this.buildDelegacionCacheKey(
-      region.idRegion,
-      normalizedName,
-    );
-    if (cache.has(cacheKey)) {
-      const cached = cache.get(cacheKey) ?? null;
-      if (cached) {
-        return { value: cached, created: false };
-      }
-
-      if (!crearDelegacionesFaltantes) {
-        return {
-          value: null,
-          created: false,
-          issue: {
-            tipo: RowIssueType.ERROR,
-            campo: 'delegacion',
-            valor: normalizedName,
-            mensaje:
-              'La delegacion no existe y la creacion automatica esta deshabilitada.',
-          },
-        };
-      }
-
-      const created = await this.delegacionesRepository.save(
-        this.delegacionesRepository.create({
-          region,
-          nombreDelegacion: normalizedName,
-        }),
-      );
-
-      cache.set(cacheKey, created);
-      return { value: created, created: true };
-    }
-
-    const existing = await this.delegacionesRepository.findOne({
-      where: {
-        region: { idRegion: region.idRegion },
-        nombreDelegacion: normalizedName,
+    const error = (mensaje: string): CatalogResolutionResult<Delegacion> => ({
+      value: null,
+      created: false,
+      issue: {
+        tipo: RowIssueType.ERROR,
+        campo: 'delegacion',
+        valor: delegacionName,
+        mensaje,
       },
     });
-
-    if (existing) {
-      cache.set(cacheKey, existing);
-      return { value: existing, created: false };
+    const oficial = resolveDelegacionTerritorial(delegacionName);
+    if (!oficial) {
+      return error('Delegacion vacia o desconocida en el catalogo territorial oficial.');
+    }
+    if (region && region.nombreRegion !== oficial.nombreRegion) {
+      return error('La delegacion corresponde a ' + oficial.nombreRegion + ', no a la region seleccionada.');
     }
 
-    if (!crearDelegacionesFaltantes) {
-      cache.set(cacheKey, null);
-      return {
-        value: null,
-        created: false,
-        issue: {
-          tipo: RowIssueType.ERROR,
-          campo: 'delegacion',
-          valor: normalizedName,
-          mensaje:
-            'La delegacion no existe y la creacion automatica esta deshabilitada.',
+    const key = oficial.nombreRegion + '::' + oficial.nombreDelegacion;
+    if (!cache.has(key)) {
+      const delegacion = await this.delegacionesRepository.findOne({
+        where: {
+          nombreDelegacion: oficial.nombreDelegacion,
+          region: { nombreRegion: oficial.nombreRegion },
+          activo: true,
         },
-      };
+        relations: { region: true },
+      });
+      cache.set(key, delegacion);
     }
-
-    const created = await this.delegacionesRepository.save(
-      this.delegacionesRepository.create({
-        region,
-        nombreDelegacion: normalizedName,
-      }),
-    );
-
-    cache.set(cacheKey, created);
-    return { value: created, created: true };
+    const value = cache.get(key) ?? null;
+    return value
+      ? { value, created: false }
+      : error('Delegacion oficial no disponible o inactiva en la base. Revisa el catalogo.');
   }
 
   private async resolveOperativo(
@@ -1373,13 +1392,6 @@ export class ImportacionesService {
     errorsToPersist.length = 0;
   }
 
-  private buildDelegacionCacheKey(
-    idRegion: number,
-    nombreDelegacion: string,
-  ): string {
-    return `${idRegion}::${nombreDelegacion}`;
-  }
-
   private buildLineaVehiculoCacheKey(
     idMarcaVehiculo: number,
     nombreLineaVehiculo: string,
@@ -1424,6 +1436,8 @@ export class ImportacionesService {
     return {
       numeroFila: row.numeroFila,
       delegacion: row.delegacion,
+      regionResuelta: null,
+      delegacionResuelta: null,
       folioInfraccion: row.folioInfraccion,
       fechaInfraccion: row.fechaInfraccion,
       horaInfraccion: row.hora,
@@ -1464,20 +1478,6 @@ export class ImportacionesService {
     }
 
     return region;
-  }
-
-  private async findDelegacionByIdOrFail(
-    idDelegacion: number,
-  ): Promise<Delegacion> {
-    const delegacion = await this.delegacionesRepository.findOne({
-      where: { idDelegacion },
-    });
-
-    if (!delegacion) {
-      throw new NotFoundException(`Delegacion ${idDelegacion} no encontrada`);
-    }
-
-    return delegacion;
   }
 
   private async findUsuarioByIdOrFail(idUsuario: number): Promise<Usuario> {

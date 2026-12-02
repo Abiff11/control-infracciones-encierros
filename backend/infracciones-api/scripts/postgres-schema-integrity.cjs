@@ -873,6 +873,36 @@ async function assertDatabaseBehavior(runner) {
   }
 }
 
+async function assertMultiregionalHistory(runner) {
+  const { EnableMultiregionalImportHistory2030000000000 } = require(
+    '../dist/database/migrations/2030000000000-EnableMultiregionalImportHistory'
+  );
+  const migration = new EnableMultiregionalImportHistory2030000000000();
+  await runner.startTransaction();
+  try {
+    const table = await runner.getTable('importacion_infracciones');
+    assert.equal(table.findColumnByName('id_region').isNullable, true);
+    assert.equal(table.findColumnByName('distribucion_territorial').type, 'jsonb');
+    const fixtures = await createFixture(runner);
+    const [record] = await runner.query(
+      `INSERT INTO importacion_infracciones
+        (anio, id_region, id_delegacion_default, nombre_archivo, nombre_hoja, estado,
+         modo_duplicados, creado_por_usuario_id, filas_importadas)
+        VALUES (2026, NULL, NULL, $1, 'INFRACCIONES', 'PREVIEW', 'OMITIR', $2, 0)
+        RETURNING id_importacion_infracciones`,
+      [fixtures[0].folio_infraccion + '.xlsx', fixtures[0].id_usuario],
+    );
+    await assert.rejects(migration.down(runner), /existe historial/);
+    await runner.query(
+      'DELETE FROM importacion_infracciones WHERE id_importacion_infracciones = $1',
+      [record.id_importacion_infracciones],
+    );
+    console.log('Q5.4: lote automatico sin region ficticia y reversion protegida aprobados');
+  } finally {
+    await runner.rollbackTransaction();
+  }
+}
+
 async function main() {
   assertDisposableDatabase();
   const dataSource = require('../dist/database/data-source').default;
@@ -881,6 +911,7 @@ async function main() {
 
   try {
     await assertSchema(dataSource, runner);
+    await assertMultiregionalHistory(runner);
     await assertTerritorialMigration(runner);
     await assertDatabaseBehavior(runner);
     await assertSchema(dataSource, runner);

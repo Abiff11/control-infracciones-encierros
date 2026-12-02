@@ -11,6 +11,7 @@ export interface Region {
 export interface Delegacion {
   idDelegacion: number;
   nombreDelegacion: string;
+  activo?: boolean;
   region?: Region;
 }
 

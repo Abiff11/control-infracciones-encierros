@@ -9,7 +9,7 @@
 - [ ] Ejecutar el diagnostico territorial de solo lectura y aprobar discrepancias antes de escribir.
 - [ ] Verificar respaldo y restauracion en una copia aislada; ensayar migraciones y rollback.
 - [ ] Suspender escrituras y aplicar migraciones solo con autorizacion explicita.
-- [ ] No ejecutar el seed legado en bases existentes ni nuevas hasta completar Q5.3 y validar la version candidata.
+- [ ] No ejecutar seeds contra produccion existente sin una autorizacion especifica; en instalaciones nuevas, ejecutar primero migraciones y luego el seed vigente.
 - [ ] Verificar que `/health` responde `status: ok`.
 
 ## Build
@@ -56,11 +56,36 @@
   compatibles con el estado registrado. No usa CASCADE ni reinicia secuencias.
   Si se bloquea, no forzar ni alterar manualmente la bitacora: evaluar rollback
   de codigo compatible y restauracion del respaldo bajo mantenimiento.
-- La prueba CI de nueve reversiones conserva la cobertura previa; las
+- La prueba CI de diez reversiones conserva la cobertura previa; las
   reversiones de migraciones historicas sin down de datos no sustituyen el backup.
-- No desplegar Q5.2c aisladamente: Q5.3 debe corregir el seed y Q5.4 debe
-  restringir nuevas operaciones a delegaciones oficiales activas.
+- No desplegar Q5.2c aisladamente: el seed de Q5.3 y las restricciones operativas Q5.4 deben estar incluidos en la version candidata validada.
 - La reasignacion de seis expedientes de prueba es una operacion local
   separada (Q5.2d); no replicarla en produccion.
 - Validar efectos regionales historicos de RETIRO y conservar importes y
   referencias. Registrar evidencias y reabrir escrituras solo tras QA y aprobacion.
+
+### Seed territorial (Q5.3)
+
+Ejecutar migraciones antes de `seed:initial`. El seed valida el conjunto oficial activo (46 pares) antes de escribir otros catalogos; no crea CENTRO sinteticos, no reactiva historicos ni corrige discrepancias. Un catalogo inconsistente requiere diagnostico autorizado. El workflow de concurrencia ejecuta el seed dos veces en una base desechable.
+
+### Importaciones territoriales (Q5.4)
+
+- Migracion 2030000000000: permite region de alcance nula y agrega distribucion_territorial JSONB nullable. Los lotes legados conservan sus valores y quedan con distribucion nula; no se fabrican historicos.
+- Un lote automatico resuelve cada delegacion por el catalogo oficial y registra la distribucion de filas efectivamente importadas. Una region seleccionada es una restriccion, no un mecanismo de reasignacion. Delegaciones vacias, desconocidas, inactivas o incompatibles generan errores por fila. No se permite crear delegaciones ni usar un default.
+- La reversion de 2030000000000 se bloquea cuando existe historial nuevo. No forzar la perdida de la distribucion territorial. Al comparar el historial con el respaldo anterior, excluir exclusivamente la columna nueva (debe ser nula para lotes legados).
+- Catalogos territoriales de solo lectura en API y UI; nuevas asignaciones deben ser oficiales y activas. Las consultas historicas mantienen todas las delegaciones.
+- Antes del merge y del despliegue: QA de captura, importacion multirregional, conflictos, historial, filtros y exportaciones, migraciones y recuperacion sobre una copia desechable del esquema real. Registrar SHA y resultados; no aplicar la reasignacion local de seis expedientes en produccion.
+
+## Puerta de liberacion H-05
+
+- No usar `deploy.sh` para un cambio con migraciones pendientes.
+- No ejecutar `deploy-with-migrations.sh` como procedimiento de un solo paso para H-05: su backup ocurre antes de comprobar que cesaron las escrituras y su arranque ocurre antes de la conciliacion de datos. Aplicar el procedimiento supervisado de abajo. No usar git reset/clean para resolver un checkout productivo con cambios.
+- Requerir el SHA exacto aprobado y todos los checks de CI obligatorios en verde, incluida auditoria HIGH/CRITICAL de dependencias y escaneo de ambas imagenes. No desactivar controles.
+- Revisar la configuracion real de pveserver, identificar los servicios de este proyecto y la base especifica. No detener PostgreSQL compartido, el proxy ni otras aplicaciones. No copiar ni exponer secretos.
+- Inventariar migraciones reales. Para un esquema con 33 migraciones y sin cambios adicionales, la secuencia candidata es 2010000000000, 2020000000000 y 2030000000000; si ya estan las dos primeras, solo 2030000000000. No asumir que produccion coincide con desarrollo. Si hay otras pendientes, revisar y autorizar su alcance antes de ejecutar.
+- Construir y probar las imagenes exactas, preservar las imagenes y el SHA actualmente desplegados con etiquetas de rollback verificadas. Ensayar todo sobre copia aislada del esquema y datos productivos, con red y credenciales independientes.
+- En la ventana autorizada, suspender el acceso operativo y detener exclusivamente backend/frontend de infracciones. Verificar ausencia de otros escritores. Tomar el respaldo final consistente, calcular SHA-256, acreditar restauracion y comparar inventario y huellas.
+- Con la aplicacion detenida, aplicar solo las migraciones autorizadas mediante el CLI de TypeORM incluido en la imagen. No ejecutar seeds, no ejecutar reversiones automaticas ni reasignar expedientes locales. El modo --transaction none puede dejar migraciones previas aplicadas si una posterior falla; conciliar esquema e historial antes de decidir la recuperacion.
+- Antes de arrancar: verificar historial de migraciones, 46 pares oficiales activos, registros historicos conservados, bitacora territorial, ausencia de referencias huerfanas y equivalencia de conteos y huellas operativas. Para comparar importaciones legadas excluir solo distribucion_territorial, que debe ser nula; conservar todos sus campos originales.
+- Validar arranque, autenticacion, permisos, capturas, importaciones, reportes, pagos, liberaciones, salidas y disponibilidad Excel sobre el entorno de ensayo. En produccion mantener acceso restringido durante el healthcheck y validaciones sin insertar datos de prueba, y reabrir solo con autorizacion explicita.
+- Si hay un fallo, mantener servicios y acceso suspendidos, registrar el estado real y decidir recuperacion bajo autorizacion independiente. No forzar down ni restaurar sobre escrituras posteriores; el rollback de imagen no revierte el esquema ni garantiza compatibilidad.

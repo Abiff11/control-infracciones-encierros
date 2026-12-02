@@ -8,6 +8,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 
 import { normalizeDate } from '../../common/utils/normalize-date';
+import { esDelegacionDeRegion } from '../catalogos/utils/catalogo-territorial';
 import { sanitizeAuditPayload } from '../../common/redact-sensitive-data';
 import {
   AdminActualizarExpedienteDto,
@@ -299,14 +300,28 @@ export class InfraccionesAdminService {
       return;
     }
 
-    if (patch.idDelegacion !== undefined) {
-      await this.assertExists(
+    if (
+      patch.idDelegacion !== undefined &&
+      patch.idDelegacion !== before.infraccion.idDelegacion
+    ) {
+      const [delegacion] = await this.queryRows<{
+        activo: boolean;
+        nombreRegion: string;
+        nombreDelegacion: string;
+      }>(
         manager,
-        'delegacion',
-        'id_delegacion',
-        patch.idDelegacion,
-        'delegacion',
+        `SELECT d.activo, r.nombre_region AS "nombreRegion",
+                 d.nombre_delegacion AS "nombreDelegacion"
+          FROM delegacion d JOIN region r ON r.id_region = d.id_region
+          WHERE d.id_delegacion = $1 FOR SHARE OF d, r`,
+        [patch.idDelegacion],
       );
+      if (
+        !delegacion?.activo ||
+        !esDelegacionDeRegion(delegacion.nombreRegion, delegacion.nombreDelegacion)
+      ) {
+        throw new BadRequestException('La nueva delegacion debe ser oficial y activa');
+      }
     }
     if (patch.idTipoProcedimiento !== undefined) {
       await this.assertExists(

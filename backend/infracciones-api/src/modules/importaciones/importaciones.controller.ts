@@ -129,14 +129,12 @@ export class ImportacionesController {
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['file', 'anio', 'idRegion'],
+      required: ['file', 'anio'],
       properties: {
         file: { type: 'string', format: 'binary' },
         anio: { type: 'integer', example: 2025 },
-        idRegion: { type: 'integer', example: 1 },
-        idDelegacionDefault: { type: 'integer', example: 1 },
+        idRegion: { type: 'integer', example: 1, description: 'Restriccion regional opcional' },
         crearCatalogosFaltantes: { type: 'boolean', example: true },
-        crearDelegacionesFaltantes: { type: 'boolean', example: true },
       },
     },
   })
@@ -161,15 +159,13 @@ export class ImportacionesController {
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['file', 'anio', 'idRegion', 'modoDuplicados'],
+      required: ['file', 'anio', 'modoDuplicados'],
       properties: {
         file: { type: 'string', format: 'binary' },
         anio: { type: 'integer', example: 2025 },
-        idRegion: { type: 'integer', example: 1 },
-        idDelegacionDefault: { type: 'integer', example: 1 },
+        idRegion: { type: 'integer', example: 1, description: 'Restriccion regional opcional' },
         modoDuplicados: { type: 'string', enum: ['OMITIR', 'ERROR'] },
         crearCatalogosFaltantes: { type: 'boolean', example: true },
-        crearDelegacionesFaltantes: { type: 'boolean', example: true },
         observaciones: { type: 'string', example: 'Importacion anual 2025' },
       },
     },

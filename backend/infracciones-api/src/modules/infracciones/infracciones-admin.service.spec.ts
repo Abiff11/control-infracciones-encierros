@@ -170,6 +170,18 @@ describe('InfraccionesAdminService', () => {
     expect(sqlCalls.some((sql) => sql.includes('INSERT INTO auditoria'))).toBe(true);
   });
 
+  it('rejects reassignment to an unavailable territorial delegation', async () => {
+    const { query, service } = createHarness();
+    await expect(service.actualizarExpediente(7, {
+      versionExpediente: VERSION_EXPEDIENTE,
+      motivoEdicion: 'Correccion territorial de prueba',
+      infraccion: { idDelegacion: 10 },
+    }, audit)).rejects.toBeInstanceOf(BadRequestException);
+    expect(query.mock.calls.some(([sql]) =>
+      String(sql).startsWith('UPDATE "infracciones"'),
+    )).toBe(false);
+  });
+
   it('updates the expediente and stores before/after audit in the transaction', async () => {
     const { query, service } = createHarness();
 

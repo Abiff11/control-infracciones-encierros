@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { NAV_ITEMS } from './navigation';
 import {
   canAccessPageForRole,
+  canPerformOperationForRole,
   getDefaultPageForRole,
   getVisibleNavigationItems,
 } from './navigation-access';
@@ -64,5 +65,47 @@ describe('navegacion para el rol ENCIERRO', () => {
 
     expect(getDefaultPageForRole('ADMIN')).toBe('dashboard');
     expect(getVisibleNavigationItems(NAV_ITEMS, 'ADMIN')).toEqual(NAV_ITEMS);
+  });
+});
+
+describe('acceso a captura e importaciones según RBAC del servidor', () => {
+  it.each([
+    ['ADMIN', true, true],
+    ['SECCION_PRIMERA', true, true],
+    ['INFRACCIONES', true, false],
+    ['LIBERACIONES', false, false],
+    ['ENCIERRO', false, false],
+    ['CONSULTA', false, false],
+    ['OPERADOR', true, true],
+    ['DESCONOCIDO', false, false],
+    [undefined, false, false],
+  ] as const)('restringe las páginas y el menú para %s', (role, capture, imports) => {
+    expect(canAccessPageForRole(role, 'nueva-infraccion')).toBe(capture);
+    expect(canAccessPageForRole(role, 'importaciones')).toBe(imports);
+    const visible = getVisibleNavigationItems(NAV_ITEMS, role).map((item) => item.key);
+    expect(visible.includes('nueva-infraccion')).toBe(capture);
+    expect(visible.includes('importaciones')).toBe(imports);
+  });
+});
+
+describe('permisos de operaciones conforme a los guards del backend', () => {
+  it.each([
+    ['ADMIN', true, true, true, true],
+    ['SECCION_PRIMERA', false, false, false, false],
+    ['INFRACCIONES', true, true, true, false],
+    ['LIBERACIONES', false, false, true, false],
+    ['ENCIERRO', false, false, false, true],
+    ['CONSULTA', false, false, false, false],
+    ['OPERADOR', true, true, true, true],
+    ['DESCONOCIDO', false, false, false, false],
+    [undefined, false, false, false, false],
+  ] as const)('restringe páginas y acciones para %s', (role, entry, payment, release, exit) => {
+    const operations = [
+      ['retencion', entry], ['pago', payment], ['liberacion', release], ['salida', exit],
+    ] as const;
+    for (const [operation, expected] of operations) {
+      expect(canPerformOperationForRole(role, operation)).toBe(expected);
+      expect(canAccessPageForRole(role, operation)).toBe(expected);
+    }
   });
 });

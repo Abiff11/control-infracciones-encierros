@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
@@ -44,10 +44,8 @@ interface ImportacionesPageProps {
 interface ImportacionesFormState {
   anio: string;
   idRegion: string;
-  idDelegacionDefault: string;
   modoDuplicados: ImportacionInfraccionesModoDuplicados;
   crearCatalogosFaltantes: boolean;
-  crearDelegacionesFaltantes: boolean;
   observaciones: string;
 }
 
@@ -76,10 +74,17 @@ function toNumber(value: string): number | undefined {
 }
 
 function getRegionLabel(item: ImportacionInfraccionesResumen): string {
+  if (item.distribucionTerritorial != null) {
+    const regiones = [...new Set(item.distribucionTerritorial.map((row) => row.nombreRegion))];
+    return regiones.join(", ") || item.region?.nombreRegion || "Automatica (sin filas importadas)";
+  }
   return item.region?.nombreRegion ?? "Sin region";
 }
 
 function getDelegacionLabel(item: ImportacionInfraccionesResumen): string {
+  if (item.distribucionTerritorial != null) {
+    return `${item.distribucionTerritorial.length} delegaciones importadas`;
+  }
   return item.delegacionDefault?.nombreDelegacion ?? "Sin delegacion default";
 }
 
@@ -232,10 +237,8 @@ function ImportacionesPage({
   const [form, setForm] = useState<ImportacionesFormState>({
     anio: DEFAULT_YEAR,
     idRegion: "",
-    idDelegacionDefault: "",
     modoDuplicados: ImportacionInfraccionesModoDuplicados.OMITIR,
     crearCatalogosFaltantes: false,
-    crearDelegacionesFaltantes: false,
     observaciones: "",
   });
   const [file, setFile] = useState<File | null>(null);
@@ -256,34 +259,22 @@ function ImportacionesPage({
       createIdleState<ImportacionDetalleResponse>(),
     );
 
+  const previewVersion = useRef(0);
+  const detailVersion = useRef(0);
+  const importsVersion = useRef(0);
   const regionId = toNumber(form.idRegion);
   const selectedYear = toNumber(form.anio);
   const preview = previewState.data;
-  const confirm = confirmState.data;
   const imports = importsState.data ?? [];
-  const selectedDetail = detailState.data;
-  const resultDetail = confirm ?? selectedDetail;
+  const resultDetail = detailState.data;
   const resultIssues = resultDetail?.errores ?? [];
-  const canPreview = Boolean(file && selectedYear && regionId);
+  const canPreview = Boolean(file && selectedYear);
   const canConfirm = Boolean(
     canPreview && previewState.status === "ready" && preview,
   );
 
-  const delegacionesDisponibles = useMemo(() => {
-    if (!catalogs) {
-      return [];
-    }
-
-    if (!regionId) {
-      return catalogs.delegaciones;
-    }
-
-    return catalogs.delegaciones.filter(
-      (delegacion) => delegacion.region?.idRegion === regionId,
-    );
-  }, [catalogs, regionId]);
-
   async function loadImportaciones(): Promise<void> {
+    const version = ++importsVersion.current;
     setImportsState((current) => ({
       ...current,
       status: "loading",
@@ -296,12 +287,14 @@ function ImportacionesPage({
         idRegion: regionId,
       });
 
+      if (version !== importsVersion.current) return;
       setImportsState({
         status: "ready",
         data: response,
         error: null,
       });
     } catch (error) {
+      if (version !== importsVersion.current) return;
       setImportsState({
         status: "error",
         data: null,
@@ -318,11 +311,12 @@ function ImportacionesPage({
   }, [token]);
 
   async function loadDetail(idImportacionInfracciones: number): Promise<void> {
-    setDetailState((current) => ({
-      ...current,
+    const version = ++detailVersion.current;
+    setDetailState({
       status: "loading",
+      data: null,
       error: null,
-    }));
+    });
 
     try {
       const response = await getImportacionInfraccionesDetalle(
@@ -330,12 +324,14 @@ function ImportacionesPage({
         idImportacionInfracciones,
       );
 
+      if (version !== detailVersion.current) return;
       setDetailState({
         status: "ready",
         data: response,
         error: null,
       });
     } catch (error) {
+      if (version !== detailVersion.current) return;
       setDetailState({
         status: "error",
         data: null,
@@ -352,37 +348,14 @@ function ImportacionesPage({
       ...current,
       [name]: value,
     }));
-  }
-
-  function handleRegionChange(value: string): void {
-    const nextRegionId = toNumber(value);
-    const availableDelegacionIds = new Set(
-      (catalogs?.delegaciones ?? [])
-        .filter(
-          (delegacion) =>
-            !nextRegionId || delegacion.region?.idRegion === nextRegionId,
-        )
-        .map((delegacion) => String(delegacion.idDelegacion)),
-    );
-
-    setForm((current) => {
-      const next = {
-        ...current,
-        idRegion: value,
-      };
-
-      if (
-        next.idDelegacionDefault &&
-        !availableDelegacionIds.has(next.idDelegacionDefault)
-      ) {
-        next.idDelegacionDefault = "";
-      }
-
-      return next;
-    });
+    if (name === 'anio' || name === 'idRegion' || name === 'crearCatalogosFaltantes') {
+      previewVersion.current += 1;
+      setPreviewState(createIdleState<ImportacionPreviewResponse>());
+    }
   }
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>): void {
+    previewVersion.current += 1;
     setFile(event.target.files?.[0] ?? null);
     setPreviewState(createIdleState<ImportacionPreviewResponse>());
     setConfirmState(createIdleState<ImportacionDetalleResponse>());
@@ -392,7 +365,7 @@ function ImportacionesPage({
     const anio = toNumber(form.anio);
     const idRegion = toNumber(form.idRegion);
 
-    if (!file || !anio || !idRegion) {
+    if (!file || !anio) {
       return null;
     }
 
@@ -400,9 +373,8 @@ function ImportacionesPage({
       file,
       anio,
       idRegion,
-      idDelegacionDefault: toNumber(form.idDelegacionDefault),
       crearCatalogosFaltantes: form.crearCatalogosFaltantes,
-      crearDelegacionesFaltantes: form.crearDelegacionesFaltantes,
+      crearDelegacionesFaltantes: false,
     };
   }
 
@@ -417,7 +389,7 @@ function ImportacionesPage({
       ...previewPayload,
       modoDuplicados: form.modoDuplicados,
       crearCatalogosFaltantes: form.crearCatalogosFaltantes,
-      crearDelegacionesFaltantes: form.crearDelegacionesFaltantes,
+      crearDelegacionesFaltantes: false,
       observaciones: form.observaciones.trim() || undefined,
     };
   }
@@ -429,11 +401,12 @@ function ImportacionesPage({
       setPreviewState({
         status: "error",
         data: null,
-        error: "Selecciona archivo, año y región antes de previsualizar.",
+        error: "Selecciona archivo y año antes de previsualizar.",
       });
       return;
     }
 
+    const version = ++previewVersion.current;
     setPreviewState({
       status: "loading",
       data: null,
@@ -443,12 +416,14 @@ function ImportacionesPage({
 
     try {
       const response = await previewImportacionInfracciones(token, payload);
+      if (version !== previewVersion.current) return;
       setPreviewState({
         status: "ready",
         data: response,
         error: null,
       });
     } catch (error) {
+      if (version !== previewVersion.current) return;
       setPreviewState({
         status: "error",
         data: null,
@@ -469,6 +444,8 @@ function ImportacionesPage({
       return;
     }
 
+    detailVersion.current += 1;
+    setDetailState(createIdleState<ImportacionDetalleResponse>());
     setConfirmState({
       status: "loading",
       data: null,
@@ -517,8 +494,8 @@ function ImportacionesPage({
             <p className="section-label">Paso 1</p>
             <h2>Archivo y contexto</h2>
             <p className="page-description">
-              Selecciona año, región y Excel. La delegación default solo se usa
-              cuando la fila no trae delegación.
+              Selecciona año y Excel. La región se resuelve por delegación de cada fila;
+              puedes limitar el lote a una región. Las delegaciones vacías o desconocidas se rechazan.
             </p>
           </div>
           <span className="import-state-pill">
@@ -530,6 +507,7 @@ function ImportacionesPage({
           <Field htmlFor="importacion-anio" label="Año">
             <TextInput
               id="importacion-anio"
+              disabled={confirmState.status === "loading"}
               type="number"
               min={1900}
               value={form.anio}
@@ -537,13 +515,14 @@ function ImportacionesPage({
             />
           </Field>
 
-          <Field htmlFor="importacion-region" label="Region">
+          <Field htmlFor="importacion-region" label="Región (opcional)">
             <SelectField
               id="importacion-region"
+              disabled={confirmState.status === "loading"}
               value={form.idRegion}
-              onChange={(event) => handleRegionChange(event.target.value)}
+              onChange={(event) => updateField("idRegion", event.target.value)}
             >
-              <option value="">Selecciona una region</option>
+              <option value="">Automática / todas las regiones</option>
               {(catalogs?.regiones ?? []).map((region) => (
                 <option key={region.idRegion} value={region.idRegion}>
                   {region.nombreRegion}
@@ -552,25 +531,7 @@ function ImportacionesPage({
             </SelectField>
           </Field>
 
-          <Field htmlFor="importacion-delegacion" label="Delegacion default">
-            <SelectField
-              id="importacion-delegacion"
-              value={form.idDelegacionDefault}
-              onChange={(event) =>
-                updateField("idDelegacionDefault", event.target.value)
-              }
-            >
-              <option value="">Sin delegacion default</option>
-              {delegacionesDisponibles.map((delegacion) => (
-                <option
-                  key={delegacion.idDelegacion}
-                  value={delegacion.idDelegacion}
-                >
-                  {delegacion.nombreDelegacion}
-                </option>
-              ))}
-            </SelectField>
-          </Field>
+
         </div>
 
         <div className="import-config-grid">
@@ -581,6 +542,7 @@ function ImportacionesPage({
             </strong>
             <input
               id="importacion-file"
+              disabled={confirmState.status === "loading"}
               type="file"
               accept=".xlsx,.xls"
               onChange={handleFileChange}
@@ -590,6 +552,7 @@ function ImportacionesPage({
           <Field htmlFor="importacion-modo" label="Modo duplicados">
             <SelectField
               id="importacion-modo"
+              disabled={confirmState.status === "loading"}
               value={form.modoDuplicados}
               onChange={(event) =>
                 updateField(
@@ -610,6 +573,7 @@ function ImportacionesPage({
           <Field htmlFor="importacion-observaciones" label="Observaciones">
             <TextAreaField
               id="importacion-observaciones"
+              disabled={confirmState.status === "loading"}
               rows={3}
               value={form.observaciones}
               onChange={(event) =>
@@ -625,6 +589,7 @@ function ImportacionesPage({
             <input
               type="checkbox"
               checked={form.crearCatalogosFaltantes}
+              disabled={confirmState.status === "loading"}
               onChange={(event) =>
                 updateField("crearCatalogosFaltantes", event.target.checked)
               }
@@ -636,19 +601,7 @@ function ImportacionesPage({
             </span>
           </label>
 
-          <label className="import-switch-card">
-            <input
-              type="checkbox"
-              checked={form.crearDelegacionesFaltantes}
-              onChange={(event) =>
-                updateField("crearDelegacionesFaltantes", event.target.checked)
-              }
-            />
-            <span>
-              <strong>Crear delegaciones faltantes</strong>
-              Solo dentro de la región seleccionada.
-            </span>
-          </label>
+
         </div>
 
         <div className="import-actions-bar">
@@ -663,7 +616,7 @@ function ImportacionesPage({
             <Button
               type="button"
               variant="secondary"
-              disabled={!canPreview || previewState.status === "loading"}
+              disabled={!canPreview || previewState.status === "loading" || confirmState.status === "loading"}
               onClick={() => void handlePreview()}
             >
               {previewState.status === "loading"
@@ -729,7 +682,8 @@ function ImportacionesPage({
                 <thead>
                   <tr>
                     <th>Fila</th>
-                    <th>Delegacion</th>
+                    <th>Delegación origen</th>
+                    <th>Región / delegación resuelta</th>
                     <th>Folio</th>
                     <th>Fecha</th>
                     <th>Hora</th>
@@ -743,6 +697,9 @@ function ImportacionesPage({
                     <tr key={row.numeroFila}>
                       <td>{row.numeroFila}</td>
                       <td>{row.delegacion ?? "-"}</td>
+                      <td>{row.regionResuelta && row.delegacionResuelta
+                        ? `${row.regionResuelta} — ${row.delegacionResuelta}`
+                        : "Requiere corrección"}</td>
                       <td>{row.folioInfraccion ?? "-"}</td>
                       <td>{row.fechaInfraccion ?? "-"}</td>
                       <td>{row.horaInfraccion}</td>
@@ -759,7 +716,7 @@ function ImportacionesPage({
           </div>
         ) : (
           <div className="notice">
-            Selecciona archivo, año y región; después pulsa Previsualizar.
+            Selecciona archivo y año; después pulsa Previsualizar.
           </div>
         )}
       </Card>
@@ -778,8 +735,23 @@ function ImportacionesPage({
 
         {confirmState.status === "loading" ? (
           <LoadingMessage message="Procesando importación..." />
+        ) : detailState.status === "loading" ? (
+          <LoadingMessage message="Cargando detalle del lote..." />
         ) : resultDetail ? (
           <div className="page-stack">
+            <h3>{resultDetail.importacion.nombreArchivo}</h3>
+            {resultDetail.importacion.distribucionTerritorial != null && (
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead><tr><th>Región</th><th>Delegación</th><th>Importadas</th></tr></thead>
+                  <tbody>{resultDetail.importacion.distribucionTerritorial.map((item) => (
+                    <tr key={item.idDelegacion}>
+                      <td>{item.nombreRegion}</td><td>{item.nombreDelegacion}</td><td>{item.filasImportadas}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            )}
             <div className="import-metrics-grid">
               <MetricCard
                 label="Importadas"
@@ -875,6 +847,7 @@ function ImportacionesPage({
                       <Button
                         type="button"
                         variant="link"
+                        disabled={confirmState.status === "loading"}
                         onClick={() =>
                           void loadDetail(item.idImportacionInfracciones)
                         }

@@ -19,6 +19,7 @@ import {
   formatEmptyValue,
 } from '../../utils/formatters';
 import type { CatalogosBundle } from '../../types/catalogos.types';
+import { formatDelegacionLabel } from '../../utils/delegacion-label';
 import type {
   EstadoOperativoVehiculo,
   InfraccionDetalleResponse,
@@ -499,7 +500,7 @@ function EncierrosVehiculosPage({
                 <option value="">Todas</option>
                 {(catalogs?.delegaciones ?? []).map((delegacion) => (
                   <option key={delegacion.idDelegacion} value={delegacion.idDelegacion}>
-                    {delegacion.nombreDelegacion}
+                    {formatDelegacionLabel(delegacion)}
                   </option>
                 ))}
               </SelectField>

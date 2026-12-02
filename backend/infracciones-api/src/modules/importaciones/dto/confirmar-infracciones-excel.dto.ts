@@ -16,10 +16,11 @@ export class ConfirmarInfraccionesExcelDto {
   @Min(1900)
   anio!: number;
 
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  idRegion!: number;
+  idRegion?: number;
 
   @IsOptional()
   @Type(() => Number)
@@ -31,13 +32,19 @@ export class ConfirmarInfraccionesExcelDto {
   @IsString()
   modoDuplicados!: ImportacionInfraccionesModoDuplicados;
 
-  @Transform(({ value }) => value === true || value === 'true' || value === '1')
-  @Type(() => Boolean)
+  @Transform(({ value }) => {
+    if (value === true || value === 'true' || value === '1') return true;
+    if (value === false || value === 'false' || value === '0') return false;
+    return value as unknown;
+  })
   @IsBoolean()
   crearCatalogosFaltantes = false;
 
-  @Transform(({ value }) => value === true || value === 'true' || value === '1')
-  @Type(() => Boolean)
+  @Transform(({ value }) => {
+    if (value === true || value === 'true' || value === '1') return true;
+    if (value === false || value === 'false' || value === '0') return false;
+    return value as unknown;
+  })
   @IsBoolean()
   crearDelegacionesFaltantes = false;
 

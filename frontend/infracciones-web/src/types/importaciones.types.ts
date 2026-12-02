@@ -59,6 +59,8 @@ export interface ImportacionFilaIssue {
 export interface ImportacionPreviewRow {
   numeroFila: number;
   delegacion: string | null;
+  regionResuelta: string | null;
+  delegacionResuelta: string | null;
   folioInfraccion: string | null;
   fechaInfraccion: string | null;
   horaInfraccion: string;
@@ -111,8 +113,15 @@ export interface ImportacionInfraccionesResumen {
   fechaCreacion?: string;
   fechaImportacion?: string | null;
   observaciones?: string | null;
-  region?: Region;
+  region?: Region | null;
   delegacionDefault?: Delegacion | null;
+  distribucionTerritorial?: Array<{
+    idRegion: number;
+    nombreRegion: string;
+    idDelegacion: number;
+    nombreDelegacion: string;
+    filasImportadas: number;
+  }> | null;
   creadoPorUsuario?: ImportacionUsuarioResumen;
 }
 
@@ -133,7 +142,7 @@ export interface ImportacionInfraccionesQuery {
 export interface ImportacionInfraccionesPreviewPayload {
   file: File;
   anio: number;
-  idRegion: number;
+  idRegion?: number;
   idDelegacionDefault?: number;
   crearCatalogosFaltantes?: boolean;
   crearDelegacionesFaltantes?: boolean;
@@ -142,7 +151,7 @@ export interface ImportacionInfraccionesPreviewPayload {
 export interface ImportacionInfraccionesConfirmarPayload {
   file: File;
   anio: number;
-  idRegion: number;
+  idRegion?: number;
   idDelegacionDefault?: number;
   modoDuplicados: ImportacionInfraccionesModoDuplicados;
   crearCatalogosFaltantes: boolean;

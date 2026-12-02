@@ -8,6 +8,7 @@ import {
 } from 'typeorm';
 
 import dataSource from '../data-source';
+import { CATALOGO_TERRITORIAL_OFICIAL } from '../../modules/catalogos/constants/catalogo-territorial.constants';
 import { ClaseVehiculo } from '../../modules/catalogos/entities/clase-vehiculo.entity';
 import { Delegacion } from '../../modules/catalogos/entities/delegacion.entity';
 import { EstatusInfraccion } from '../../modules/catalogos/entities/estatus-infraccion.entity';
@@ -36,19 +37,6 @@ interface MotivoSeed {
   clave: string;
   descripcion: string;
 }
-
-const PLAZAS_ORIGEN_CONTROL_PERSONAL = [
-  'PLAZA',
-  'VALLES CENTRALES ZONA NORTE',
-  'VALLES CENTRALES ZONA SUR',
-  'ISTMO ZONA NORTE',
-  'ISTMO ZONA SUR',
-  'COSTA ZONA ORIENTE',
-  'COSTA ZONA PONIENTE',
-  'CAÑADA',
-  'MIXTECA',
-  'CUENCA',
-] as const;
 
 const ROLES_SEED = ['ADMIN', 'OPERADOR', 'CONSULTA'] as const;
 
@@ -313,6 +301,40 @@ async function seedInitialCatalogs(): Promise<void> {
     const operativosRepository = dataSource.getRepository(Operativo);
     const motivosRepository = dataSource.getRepository(Motivo);
 
+    // La migracion territorial es la unica responsable de regularizar
+    // instalaciones legadas. El seed no crea ni reactiva delegaciones fuera
+    // de ese proceso y conserva los identificadores y la bitacora.
+    const regiones = await regionesRepository.find();
+    const delegaciones = await delegacionesRepository.find({
+      relations: { region: true },
+    });
+    const esperadas = CATALOGO_TERRITORIAL_OFICIAL.flatMap((region) =>
+      region.delegaciones.map(
+        (nombre) => region.nombreRegion + '|' + nombre,
+      ),
+    ).sort();
+    const actuales = delegaciones
+      .filter((delegacion) => delegacion.activo)
+      .map(
+        (delegacion) =>
+          delegacion.region.nombreRegion + '|' + delegacion.nombreDelegacion,
+      )
+      .sort();
+
+    if (
+      JSON.stringify(actuales) !== JSON.stringify(esperadas) ||
+      CATALOGO_TERRITORIAL_OFICIAL.some(
+        (region) =>
+          !regiones.some((actual) => actual.nombreRegion === region.nombreRegion),
+      )
+    ) {
+      throw new Error(
+        'Catalogo territorial inconsistente. Aplica y valida las migraciones antes del seed.',
+      );
+    }
+    summary.processed += CATALOGO_TERRITORIAL_OFICIAL.length + esperadas.length;
+    summary.existing += CATALOGO_TERRITORIAL_OFICIAL.length + esperadas.length;
+
     for (const nombreRol of ROLES_SEED) {
       const normalizedNombreRol = normalizeValue(nombreRol);
 
@@ -349,36 +371,6 @@ async function seedInitialCatalogs(): Promise<void> {
         { nombreSexo: normalizedNombreSexo },
         { nombreSexo: normalizedNombreSexo },
         'Sexo',
-        summary,
-      );
-    }
-
-    const regionesOrigen = [...new Set(PLAZAS_ORIGEN_CONTROL_PERSONAL)].map(
-      normalizeValue,
-    );
-    const regionesSeed =
-      regionesOrigen.length > 0 ? regionesOrigen : ['OAXACA'];
-
-    for (const nombreRegion of regionesSeed) {
-      const region = await seedCatalogEntry(
-        regionesRepository,
-        { nombreRegion },
-        { nombreRegion },
-        'Region',
-        summary,
-      );
-
-      await seedCatalogEntry(
-        delegacionesRepository,
-        {
-          region: { idRegion: region.idRegion } as FindOptionsWhere<Region>,
-          nombreDelegacion: 'CENTRO',
-        },
-        {
-          region,
-          nombreDelegacion: 'CENTRO',
-        },
-        'Delegacion',
         summary,
       );
     }
