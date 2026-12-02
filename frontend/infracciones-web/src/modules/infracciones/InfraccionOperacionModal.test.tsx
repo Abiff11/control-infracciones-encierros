@@ -112,7 +112,7 @@ function createItem(
 function renderModal(
   type: "pago" | "liberacion" | "retencion" | "salida",
   item = createItem(),
-  roleName?: string,
+  roleName: string = "OPERADOR",
 ) {
   const onClose = vi.fn();
   const onCompleted = vi.fn();
@@ -731,5 +731,20 @@ describe("InfraccionOperacionModal estado visual del expediente", () => {
     expect(screen.getByText("Vehiculo entregado", {
       selector: ".status-badge",
     })).toBeInTheDocument();
+  });
+});
+
+describe("InfraccionOperacionModal permisos de escritura", () => {
+  it.each([
+    ["CONSULTA", "pago"],
+    ["SECCION_PRIMERA", "retencion"],
+    ["LIBERACIONES", "pago"],
+  ] as const)("rechaza %s al registrar %s", (role, operation) => {
+    vi.clearAllMocks();
+    renderModal(operation, createItem(), role);
+    expect(screen.getByRole("alert")).toHaveTextContent("Tu rol no tiene permiso");
+    expect(screen.getByRole("button", { name: /guardar (retencion|pago)/i })).toBeDisabled();
+    expect(apiMocks.createPago).not.toHaveBeenCalled();
+    expect(apiMocks.createRetencion).not.toHaveBeenCalled();
   });
 });
