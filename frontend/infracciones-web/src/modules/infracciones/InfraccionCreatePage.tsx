@@ -100,6 +100,7 @@ const INITIAL_FORM = {
   colonia: "",
   calle: "",
   numero: "",
+  idRegion: "",
   idDelegacion: "",
   idOperativo: "",
   idEncierro: "",
@@ -216,6 +217,15 @@ function InfraccionCreatePage({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<InfraccionFlujoResponse | null>(null);
 
+  const delegacionesDisponibles = (catalogs?.delegaciones ?? []).filter(
+    (delegacion) =>
+      delegacion.activo === true &&
+      String(delegacion.region?.idRegion) === form.idRegion,
+  );
+  const delegacionValida = delegacionesDisponibles.some(
+    (delegacion) => String(delegacion.idDelegacion) === form.idDelegacion,
+  );
+
   const tiposExpediente = useMemo(
     () =>
       [...(catalogs?.tiposProcedimiento ?? [])]
@@ -329,7 +339,11 @@ function InfraccionCreatePage({
       : form.folioInfraccion.trim();
 
   function updateField(field: keyof FormState, value: string) {
-    setForm((current) => ({ ...current, [field]: value }));
+    setForm((current) => ({
+      ...current,
+      [field]: value,
+      ...(field === "idRegion" ? { idDelegacion: "" } : {}),
+    }));
     setError(null);
   }
 
@@ -430,11 +444,11 @@ function InfraccionCreatePage({
     }
 
     if (
-      !isFilled(form.idDelegacion) ||
+      !delegacionValida ||
       !isFilled(form.fechaInfraccion) ||
       !isFilled(form.horaInfraccion)
     ) {
-      return "Completa delegacion, fecha y hora.";
+      return "Selecciona una region y delegacion activa; completa fecha y hora.";
     }
 
     if (requiereFolioInfraccion && !isFilled(form.folioInfraccion)) {
@@ -491,7 +505,8 @@ function InfraccionCreatePage({
   const lugarCompleted = countFilled([form.municipio]);
   const infraccionRequiredValues = [
     selectedTipoProcedimiento ? "x" : "",
-    form.idDelegacion,
+    form.idRegion,
+    delegacionValida ? form.idDelegacion : "",
     form.fechaInfraccion,
     form.horaInfraccion,
     ...(requiereFolioInfraccion ? [form.folioInfraccion] : []),
@@ -985,17 +1000,41 @@ function InfraccionCreatePage({
           total={infraccionRequiredTotal}
         >
           <div className="form-grid form-grid-3">
+            <Field htmlFor="infraccion-region" label="Region">
+              <SelectField
+                id="infraccion-region"
+                value={form.idRegion}
+                onChange={(event) => updateField("idRegion", event.target.value)}
+                required
+              >
+                <option value="">Selecciona</option>
+                {catalogs?.regiones
+                  .filter((region) =>
+                    catalogs.delegaciones.some(
+                      (delegacion) =>
+                        delegacion.activo === true &&
+                        delegacion.region?.idRegion === region.idRegion,
+                    ),
+                  )
+                  .map((region) => (
+                    <option key={region.idRegion} value={region.idRegion}>
+                      {region.nombreRegion}
+                    </option>
+                  ))}
+              </SelectField>
+            </Field>
             <Field htmlFor="infraccion-delegacion" label="Delegacion">
               <SelectField
                 id="infraccion-delegacion"
                 value={form.idDelegacion}
+                disabled={!form.idRegion}
                 onChange={(event) =>
                   updateField("idDelegacion", event.target.value)
                 }
                 required
               >
                 <option value="">Selecciona</option>
-                {catalogs?.delegaciones.map((delegacion) => (
+                {delegacionesDisponibles.map((delegacion) => (
                   <option
                     key={delegacion.idDelegacion}
                     value={delegacion.idDelegacion}

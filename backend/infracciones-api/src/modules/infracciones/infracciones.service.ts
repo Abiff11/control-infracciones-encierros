@@ -16,7 +16,8 @@ import {
 
 import { EstatusInfraccion } from '../catalogos/entities/estatus-infraccion.entity';
 import { type ClaseVehiculo } from '../catalogos/entities/clase-vehiculo.entity';
-import { type Delegacion } from '../catalogos/entities/delegacion.entity';
+import { Delegacion } from '../catalogos/entities/delegacion.entity';
+import { esDelegacionDeRegion } from '../catalogos/utils/catalogo-territorial';
 import { type LineaVehiculo } from '../catalogos/entities/linea-vehiculo.entity';
 import { LugarInfraccion } from '../catalogos/entities/lugar-infraccion.entity';
 import { Operativo } from '../catalogos/entities/operativo.entity';
@@ -750,6 +751,22 @@ export class InfraccionesService {
         dto.infraccion.motivos,
       );
 
+      const delegacion = await manager.getRepository(Delegacion).findOne({
+        where: { idDelegacion: dto.infraccion.idDelegacion },
+        relations: { region: true },
+      });
+      if (
+        !delegacion?.activo ||
+        !esDelegacionDeRegion(
+          delegacion.region.nombreRegion,
+          delegacion.nombreDelegacion,
+        )
+      ) {
+        throw new BadRequestException(
+          'La delegacion no existe, esta inactiva o no corresponde al catalogo oficial',
+        );
+      }
+
       const savedInfractor = await infractorRepo.save(
         infractorRepo.create({
           sexo: { idSexo: dto.infractor.idSexo } as Sexo,
@@ -804,9 +821,7 @@ export class InfraccionesService {
           infractor: savedInfractor,
           vehiculo: savedVehiculo,
           lugarInfraccion: savedLugar,
-          delegacion: {
-            idDelegacion: dto.infraccion.idDelegacion,
-          } as Delegacion,
+          delegacion,
           tipoProcedimiento,
           estatusInfraccion,
           usuarioCaptura,

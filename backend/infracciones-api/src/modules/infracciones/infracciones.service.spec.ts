@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 
+import { Delegacion } from '../catalogos/entities/delegacion.entity';
 import { Operativo } from '../catalogos/entities/operativo.entity';
 import { TipoProcedimiento } from '../catalogos/entities/tipo-procedimiento.entity';
 import { Encierro } from '../encierros/entities/encierro.entity';
@@ -25,6 +26,7 @@ interface ServiceContext {
   repositories: {
     infraccionRepo: RepositoryMock;
     encierroRepo: RepositoryMock;
+    delegacionRepo: RepositoryMock;
   };
 }
 
@@ -141,6 +143,13 @@ function createServiceContext(
   const movimientoRepo = createRepositoryMock();
   const operativoRepo = createRepositoryMock();
   const encierroRepo = createRepositoryMock();
+  const delegacionRepo = createRepositoryMock();
+  delegacionRepo.findOne.mockResolvedValue({
+    idDelegacion: 1,
+    nombreDelegacion: 'CENTRO',
+    activo: true,
+    region: { idRegion: 1, nombreRegion: 'PLAZA' },
+  });
 
   const repositories = new Map<unknown, RepositoryMock>([
     [Infraccion, infraccionRepo],
@@ -151,6 +160,7 @@ function createServiceContext(
     [InfraccionMovimiento, movimientoRepo],
     [Operativo, operativoRepo],
     [Encierro, encierroRepo],
+    [Delegacion, delegacionRepo],
   ]);
 
   lugarRepo.findOneBy.mockResolvedValue(null);
@@ -241,11 +251,31 @@ function createServiceContext(
     repositories: {
       infraccionRepo,
       encierroRepo,
+      delegacionRepo,
     },
   };
 }
 
 describe('InfraccionesService crearInfraccionCompleta', () => {
+  it.each([
+    null,
+    {
+      idDelegacion: 1, activo: false, nombreDelegacion: 'CENTRO',
+      region: { idRegion: 1, nombreRegion: 'PLAZA' },
+    },
+    {
+      idDelegacion: 1, activo: true, nombreDelegacion: 'CENTRO',
+      region: { idRegion: 10, nombreRegion: 'CUENCA' },
+    },
+  ])('rechaza delegaciones no operativas: %j', async (delegacion) => {
+    const context = createServiceContext({});
+    context.repositories.delegacionRepo.findOne.mockResolvedValue(delegacion);
+    await expect(
+      context.service.crearInfraccionCompleta(createBaseDto(), 5),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(context.repositories.infraccionRepo.save).not.toHaveBeenCalled();
+  });
+
   it('crea una INFRACCION valida con folio manual', async () => {
     const context = createServiceContext({
       claveTipoProcedimiento: 'INFRACCION',
