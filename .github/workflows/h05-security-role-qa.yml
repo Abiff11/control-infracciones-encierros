@@ -1,8 +1,12 @@
-name: H05 - Publicacion controlada y QA de siete roles
+name: H05 - Auditoria estricta y QA de siete roles
 on:
   push:
     branches: [chore/h05-seguridad-qa-final]
-    paths: [.github/workflows/h05-security-role-qa.yml, backend/infracciones-api/scripts/h05-role-browser-qa.mjs]
+    paths:
+      - '.github/workflows/h05-security-role-qa.yml'
+      - 'backend/infracciones-api/**'
+      - 'frontend/infracciones-web/**'
+      - 'Dockerfile'
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,84 +14,8 @@ concurrency:
   group: h05-role-qa-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  publish:
-    if: github.ref == 'refs/heads/chore/h05-seguridad-qa-final'
-    runs-on: ubuntu-latest
-    timeout-minutes: 100
-    permissions:
-      contents: write
-      actions: read
-    outputs:
-      sha: ${{ steps.publish.outputs.sha }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Verificar ejecucion aislada original
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          for attempt in $(seq 1 240); do
-            result="$(gh api repos/"$GITHUB_REPOSITORY"/actions/runs/46959135996)"
-            test "$(jq -r .head_sha <<<"$result")" = 3b57a56fb74c304bb896aefa1d181c4ba0af89b1
-            status="$(jq -r .status <<<"$result")"
-            if [ "$status" = completed ]; then
-              test "$(jq -r .conclusion <<<"$result")" = success
-              exit 0
-            fi
-            sleep 20
-          done
-          exit 1
-      - uses: actions/download-artifact@v4
-        with:
-          name: h05-security-candidates
-          run-id: 46959135996
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/h05-security-input
-      - name: Publicar solo commits verificados de manifiestos y lockfiles
-        id: publish
-        env:
-          INPUT_DIR: ${{ runner.temp }}/h05-security-input
-        run: |
-          set -euo pipefail
-          branch=chore/h05-seguridad-qa-final
-          initial=3b57a56fb74c304bb896aefa1d181c4ba0af89b1
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" = "$GITHUB_SHA"
-          test "$(jq -r .initial "$INPUT_DIR/summary.json")" = "$initial"
-          if test -f "$INPUT_DIR/candidate.bundle"; then
-            git bundle verify "$INPUT_DIR/candidate.bundle"
-            git fetch "$INPUT_DIR/candidate.bundle" refs/heads/h05-security-candidate:refs/heads/h05-generated
-            candidate="$(git rev-parse h05-generated)"
-            test "$candidate" = "$(jq -r .head "$INPUT_DIR/summary.json")"
-            git merge-base --is-ancestor "$initial" "$candidate"
-            git config user.name "H05 Security CI"
-            git config user.email "h05-security-ci@users.noreply.github.com"
-            for commit in $(git rev-list --reverse "$initial..$candidate"); do
-              jq -e --arg sha "$commit" '.report | any(.sha == $sha and .status == "PASS")' "$INPUT_DIR/summary.json" >/dev/null
-              test "$(git rev-list --parents -n 1 "$commit" | wc -w)" -eq 2
-              git diff-tree --no-commit-id --name-only -r "$commit" | while IFS= read -r file; do
-                case "$file" in
-                  backend/infracciones-api/package.json|backend/infracciones-api/package-lock.json|frontend/infracciones-web/package.json|frontend/infracciones-web/package-lock.json) ;;
-                  *) echo "Archivo no autorizado: $file"; exit 1 ;;
-                esac
-                if [[ "$file" == */package.json ]]; then
-                  git show "$commit^:$file" | jq -S 'del(.dependencies,.devDependencies,.overrides)' > "$RUNNER_TEMP/before.json"
-                  git show "$commit:$file" | jq -S 'del(.dependencies,.devDependencies,.overrides)' > "$RUNNER_TEMP/after.json"
-                  cmp "$RUNNER_TEMP/before.json" "$RUNNER_TEMP/after.json"
-                fi
-              done
-              git cherry-pick "$commit"
-            done
-            git diff --check "$GITHUB_SHA"..HEAD
-            git push origin "HEAD:refs/heads/$branch"
-          fi
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          jq '{report,finalAudit,node}' "$INPUT_DIR/summary.json"
-
   standard-ci:
-    needs: publish
+    if: github.ref == 'refs/heads/chore/h05-seguridad-qa-final'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -97,7 +25,7 @@ jobs:
       - name: Lanzar seis workflows existentes en la rama aislada
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED_SHA: ${{ needs.publish.outputs.sha }}
+          EXPECTED_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           branch=chore/h05-seguridad-qa-final
@@ -108,13 +36,12 @@ jobs:
           done
 
   audit:
-    needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.publish.outputs.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -145,7 +72,6 @@ jobs:
           retention-days: 14
 
   rbac:
-    needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -181,7 +107,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.publish.outputs.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:

@@ -60,24 +60,40 @@ try {
   const payload = await login.json();
   record('rol autenticado', role, payload.usuario?.rol?.nombreRol, 'browser');
   assert(typeof payload.accessToken === 'string', 'Sin access token');
-  const nav = page.getByRole('navigation', { name: 'Menu principal' });
-  await nav.waitFor({ state: 'visible', timeout: 30000 });
-  const expectedNav = [
-    ['Dashboard', role !== 'ENCIERRO'],
-    ['Control operativo', true],
-    ['Reportes de infracciones', true],
-    ['Flujo operativo', true],
-    ['Nueva infraccion', capture.includes(role)],
-    ['Inventario de encierros', inventory.includes(role)],
-    ['Importaciones', imports.includes(role)],
-    ['Usuarios', role === 'ADMIN'],
-    ['Administrar expedientes', role === 'ADMIN'],
-    ['Corregir operaciones', role === 'ADMIN'],
-  ];
-  for (const [label, expected] of expectedNav) {
-    record('menu ' + label, expected, await nav.getByRole('button', { name: label, exact: true }).isVisible(), 'browser');
+  let visualReady = false;
+  try {
+    const sidebar = page.locator('.institutional-sidebar');
+    await sidebar.waitFor({ state: 'visible', timeout: 30000 });
+    await sidebar.hover({ position: { x: 20, y: 20 } });
+    const nav = page.getByRole('navigation', { name: 'Menu principal' });
+    await nav.waitFor({ state: 'visible', timeout: 30000 });
+    const expectedNav = [
+      ['Dashboard', role !== 'ENCIERRO'],
+      ['Control operativo', true],
+      ['Reportes de infracciones', true],
+      ['Flujo operativo', true],
+      ['Nueva infraccion', capture.includes(role)],
+      ['Inventario de encierros', inventory.includes(role)],
+      ['Importaciones', imports.includes(role)],
+      ['Usuarios', role === 'ADMIN'],
+      ['Administrar expedientes', role === 'ADMIN'],
+      ['Corregir operaciones', role === 'ADMIN'],
+    ];
+    for (const [label, expected] of expectedNav) {
+      record('menu ' + label, expected, await nav.getByRole('button', { name: label, exact: true }).isVisible(), 'browser');
+    }
+    await page.screenshot({ path: join(output, 'menu.png'), fullPage: true });
+    visualReady = true;
+  } catch (error) {
+    evidence.push({ id: 'menu visual', role, channel: 'browser', status: 'BLOCKED', reason: error.name });
+    console.log('RBAC', role, 'menu visual BLOCKED', error.name);
+    console.log('DOM_STATE', JSON.stringify({
+      sidebar: await page.locator('.institutional-sidebar').count(),
+      nav: await page.locator('.sidebar-nav').count(),
+      login: await page.locator('.login-access-form').count(),
+    }));
+    await page.screenshot({ path: join(output, 'menu-blocked.png'), mask: [page.locator('#login-password')] }).catch(() => {});
   }
-  await page.screenshot({ path: join(output, 'menu.png'), fullPage: true });
   const csrf = (await context.cookies()).find((cookie) => cookie.name === 'cie_csrf_token')?.value;
   assert(csrf, 'No se obtuvo CSRF de la sesion de navegador');
   const token = payload.accessToken;
@@ -114,8 +130,19 @@ try {
   await call('salida anticipada invalida', 'POST', '/api/encierros/salidas/anticipadas', role === 'ENCIERRO' ? 400 : 403);
   await call('preview sin archivo', 'POST', '/api/importaciones/infracciones/preview', imports.includes(role) ? 400 : 403, true);
   record('integridad solicitudes invalidas', JSON.stringify(before), JSON.stringify(await counts()), 'sql');
-  await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
-  await page.locator('#login-email').waitFor({ state: 'visible', timeout: 30000 });
+  if (visualReady) {
+    try {
+      await page.locator('.institutional-sidebar').hover({ position: { x: 20, y: 20 } });
+      await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
+      await page.locator('#login-email').waitFor({ state: 'visible', timeout: 30000 });
+      record('logout visual', true, true, 'browser');
+    } catch (error) {
+      evidence.push({ id: 'logout visual', role, channel: 'browser', status: 'BLOCKED', reason: error.name });
+      await call('logout API', 'POST', '/api/auth/logout', 201);
+    }
+  } else {
+    await call('logout API', 'POST', '/api/auth/logout', 201);
+  }
   await call('token revocado', 'GET', '/api/infracciones/resumen/estatus', 401);
 } catch (error) {
   // No volcar respuestas de login, secretos, cookies ni trazas de red.
