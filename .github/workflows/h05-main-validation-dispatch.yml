@@ -1,0 +1,26 @@
+name: H05 - Disparar validacion posmerge de main
+on:
+  push:
+    branches: [chore/h05-validacion-main]
+    paths: [.github/workflows/h05-main-validation-dispatch.yml]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  validate-main:
+    if: github.ref == 'refs/heads/chore/h05-validacion-main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verificar SHA y lanzar exclusivamente QA y compilacion
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_MAIN: 8fdad1e2274eb6a57aef2e04b842f561c98fe6ae
+        run: |
+          set -euo pipefail
+          actual="$(gh api repos/"$GITHUB_REPOSITORY"/git/ref/heads/main --jq .object.sha)"
+          test "$actual" = "$EXPECTED_MAIN"
+          for workflow in dashboard-feature-validation.yml h05-security-role-qa.yml; do
+            gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref main
+          done
+          test "$(gh api repos/"$GITHUB_REPOSITORY"/git/ref/heads/main --jq .object.sha)" = "$EXPECTED_MAIN"
