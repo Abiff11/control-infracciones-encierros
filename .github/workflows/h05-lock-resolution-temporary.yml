@@ -1,0 +1,53 @@
+name: H05 temporary npm lock resolution
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/h05-lock-resolution-temporary.yml']
+permissions:
+  contents: read
+jobs:
+  resolve:
+    name: Resolve ${{ matrix.project }} dependency lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [backend/infracciones-api, frontend/infracciones-web]
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Resolve compatible security updates in disposable runner
+        run: |
+          set -euo pipefail
+          cp package-lock.json /tmp/h05-original-lock.json
+          cp package.json /tmp/h05-original-package.json
+          npm audit fix --package-lock-only --ignore-scripts --audit-level=high
+          cmp package.json /tmp/h05-original-package.json
+          node <<'NODE'
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+          const old = JSON.parse(fs.readFileSync('/tmp/h05-original-lock.json', 'utf8'));
+          const current = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));
+          const keys = [...new Set([...Object.keys(old.packages), ...Object.keys(current.packages)])];
+          const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+          const changes = keys.filter(key => !same(old.packages[key], current.packages[key]));
+          if (changes.length > 150) throw new Error('Too many changes; review separately');
+          for (const key of changes) console.log('H05_LOCK_ENTRY ' + JSON.stringify([key,current.packages[key] ?? null]));
+          const canonical = JSON.stringify(current, null, 2) + '\n';
+          console.log('H05_LOCK_SHA256 ' + crypto.createHash('sha256').update(canonical).digest('hex'));
+          console.log('H05_LOCK_ORDER ' + JSON.stringify(Object.keys(current.packages)));
+          console.log('H05_LOCK_COUNT ' + changes.length);
+          NODE
+      - name: Verify exact installation and audit without changing threshold
+        run: |
+          npm ci
+          npm audit --omit=dev --audit-level=high
+          npm audit --audit-level=high
