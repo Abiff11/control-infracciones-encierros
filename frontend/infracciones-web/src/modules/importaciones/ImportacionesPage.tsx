@@ -503,6 +503,7 @@ function ImportacionesPage({
           <Field htmlFor="importacion-anio" label="Año">
             <TextInput
               id="importacion-anio"
+              disabled={confirmState.status === "loading"}
               type="number"
               min={1900}
               value={form.anio}
@@ -513,6 +514,7 @@ function ImportacionesPage({
           <Field htmlFor="importacion-region" label="Región (opcional)">
             <SelectField
               id="importacion-region"
+              disabled={confirmState.status === "loading"}
               value={form.idRegion}
               onChange={(event) => updateField("idRegion", event.target.value)}
             >
@@ -536,6 +538,7 @@ function ImportacionesPage({
             </strong>
             <input
               id="importacion-file"
+              disabled={confirmState.status === "loading"}
               type="file"
               accept=".xlsx,.xls"
               onChange={handleFileChange}
@@ -545,6 +548,7 @@ function ImportacionesPage({
           <Field htmlFor="importacion-modo" label="Modo duplicados">
             <SelectField
               id="importacion-modo"
+              disabled={confirmState.status === "loading"}
               value={form.modoDuplicados}
               onChange={(event) =>
                 updateField(
@@ -565,6 +569,7 @@ function ImportacionesPage({
           <Field htmlFor="importacion-observaciones" label="Observaciones">
             <TextAreaField
               id="importacion-observaciones"
+              disabled={confirmState.status === "loading"}
               rows={3}
               value={form.observaciones}
               onChange={(event) =>
@@ -580,6 +585,7 @@ function ImportacionesPage({
             <input
               type="checkbox"
               checked={form.crearCatalogosFaltantes}
+              disabled={confirmState.status === "loading"}
               onChange={(event) =>
                 updateField("crearCatalogosFaltantes", event.target.checked)
               }

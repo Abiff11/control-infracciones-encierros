@@ -89,7 +89,7 @@ describe("Historial territorial de importaciones", () => {
   it("muestra el lote histórico seleccionado después de confirmar uno multirregional", async () => {
     vi.mocked(getImportacionInfraccionesDetalle).mockResolvedValue(anterior);
     render(<ImportacionesPage catalogs={null} token="test" onImportCompleted={vi.fn()} />);
-    fireEvent.change(screen.getByLabelText("Archivo Excel"), {
+    fireEvent.change(screen.getByLabelText(/Archivo Excel/), {
       target: { files: [new File(["fixture"], "nuevo.xlsx")] },
     });
     fireEvent.click(screen.getByRole("button", { name: "Previsualizar" }));
