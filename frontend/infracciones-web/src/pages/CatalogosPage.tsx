@@ -145,6 +145,7 @@ function CatalogSection({
   renderItem,
   title,
 }: CatalogSectionProps) {
+  const territorialReadOnly = id === "region" || id === "delegacion";
   const [createForm, setCreateForm] =
     useState<Record<string, FieldValue>>(initialValues);
   const [createSaving, setCreateSaving] = useState(false);
@@ -331,6 +332,9 @@ function CatalogSection({
             </div>
           </div>
 
+          {territorialReadOnly ? (
+            <div className="notice">Catálogo territorial oficial de solo lectura. Los cambios se gestionan mediante migraciones autorizadas.</div>
+          ) : (
           <form className="catalogos-form-card" onSubmit={handleCreateSubmit}>
             <div className="catalogos-form-heading">
               <div>
@@ -358,10 +362,11 @@ function CatalogSection({
               </Button>
             </div>
           </form>
+          )}
 
           <div className="catalogos-toolbar">
             <div>
-              <h4>Registros activos</h4>
+              <h4>{territorialReadOnly ? "Registros del catálogo" : "Registros activos"}</h4>
               <p>{filteredItems.length} encontrados</p>
             </div>
 
@@ -397,9 +402,11 @@ function CatalogSection({
                     >
                       <div className="catalog-list-copy">
                         <strong>{renderItem(item)}</strong>
-                        <span>Registro activo</span>
+                        <span>{id === "delegacion" && (item as Delegacion).activo === false
+                          ? "Histórica · inactiva"
+                          : territorialReadOnly ? "Catálogo territorial" : "Registro activo"}</span>
                       </div>
-                      <div className="catalog-list-actions">
+                      {!territorialReadOnly && <div className="catalog-list-actions">
                         <Button
                           type="button"
                           variant="secondary"
@@ -407,7 +414,7 @@ function CatalogSection({
                         >
                           Editar
                         </Button>
-                      </div>
+                      </div>}
                     </li>
                   );
                 })}

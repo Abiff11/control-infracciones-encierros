@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -79,16 +80,10 @@ export class CatalogosService {
     });
   }
 
-  async createRegion(dto: CreateRegionDto): Promise<Region> {
-    const nombreRegion = dto.nombreRegion.trim();
-    await this.throwIfExists(
-      this.regionesRepository,
-      { nombreRegion },
-      'Region',
-    );
-
-    return this.regionesRepository.save(
-      this.regionesRepository.create({ nombreRegion }),
+  createRegion(dto: CreateRegionDto): Promise<Region> {
+    throw new BadRequestException(
+      'El catalogo territorial es oficial y se administra mediante migraciones: ' +
+        dto.nombreRegion,
     );
   }
 
@@ -110,26 +105,10 @@ export class CatalogosService {
     });
   }
 
-  async createDelegacion(dto: CreateDelegacionDto): Promise<Delegacion> {
-    const region = await this.findRegionByIdOrFail(dto.idRegion);
-    const nombreDelegacion = dto.nombreDelegacion.trim();
-
-    await this.throwIfExists(
-      this.delegacionesRepository,
-      {
-        region: {
-          idRegion: region.idRegion,
-        },
-        nombreDelegacion,
-      },
-      'Delegacion',
-    );
-
-    return this.delegacionesRepository.save(
-      this.delegacionesRepository.create({
-        region,
-        nombreDelegacion,
-      }),
+  createDelegacion(dto: CreateDelegacionDto): Promise<Delegacion> {
+    throw new BadRequestException(
+      'El catalogo territorial es oficial y se administra mediante migraciones: ' +
+        dto.nombreDelegacion,
     );
   }
 
@@ -402,52 +381,21 @@ export class CatalogosService {
     );
   }
 
-  async updateRegion(idRegion: number, dto: CreateRegionDto): Promise<Region> {
-    const nombreRegion = dto.nombreRegion.trim();
-    await this.throwIfExists(
-      this.regionesRepository,
-      {
-        idRegion: Not(idRegion),
-        nombreRegion,
-      },
-      'Region',
+  updateRegion(idRegion: number, dto: CreateRegionDto): Promise<Region> {
+    throw new BadRequestException(
+      'No se permite alterar una region historica desde catalogos: ' +
+        idRegion + ' - ' + dto.nombreRegion,
     );
-
-    const region = await this.findRegionByIdOrFail(idRegion);
-    region.nombreRegion = nombreRegion;
-
-    return this.regionesRepository.save(region);
   }
 
-  async updateDelegacion(
+  updateDelegacion(
     idDelegacion: number,
     dto: CreateDelegacionDto,
   ): Promise<Delegacion> {
-    const region = await this.findRegionByIdOrFail(dto.idRegion);
-    const nombreDelegacion = dto.nombreDelegacion.trim();
-
-    await this.throwIfExists(
-      this.delegacionesRepository,
-      {
-        idDelegacion: Not(idDelegacion),
-        region: {
-          idRegion: region.idRegion,
-        },
-        nombreDelegacion,
-      },
-      'Delegacion',
+    throw new BadRequestException(
+      'No se permite alterar una delegacion historica desde catalogos: ' +
+        idDelegacion + ' - ' + dto.nombreDelegacion,
     );
-
-    const delegacion = await this.findEntityByIdOrFail(
-      this.delegacionesRepository,
-      { idDelegacion },
-      'Delegacion',
-    );
-
-    delegacion.region = region;
-    delegacion.nombreDelegacion = nombreDelegacion;
-
-    return this.delegacionesRepository.save(delegacion);
   }
 
   async updateSexo(idSexo: number, dto: CreateSexoDto): Promise<Sexo> {
@@ -753,14 +701,6 @@ export class CatalogosService {
     if (existing) {
       throw new ConflictException(`${label} ya existe`);
     }
-  }
-
-  private async findRegionByIdOrFail(idRegion: number): Promise<Region> {
-    return this.findEntityByIdOrFail(
-      this.regionesRepository,
-      { idRegion },
-      'Region',
-    );
   }
 
   private async findMarcaVehiculoByIdOrFail(

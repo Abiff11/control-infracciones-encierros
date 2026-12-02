@@ -9,7 +9,7 @@
 - [ ] Ejecutar el diagnostico territorial de solo lectura y aprobar discrepancias antes de escribir.
 - [ ] Verificar respaldo y restauracion en una copia aislada; ensayar migraciones y rollback.
 - [ ] Suspender escrituras y aplicar migraciones solo con autorizacion explicita.
-- [ ] No ejecutar el seed legado en bases existentes ni nuevas hasta completar Q5.3 y validar la version candidata.
+- [ ] No ejecutar seeds contra produccion existente sin una autorizacion especifica; en instalaciones nuevas, ejecutar primero migraciones y luego el seed vigente.
 - [ ] Verificar que `/health` responde `status: ok`.
 
 ## Build
@@ -58,8 +58,7 @@
   de codigo compatible y restauracion del respaldo bajo mantenimiento.
 - La prueba CI de nueve reversiones conserva la cobertura previa; las
   reversiones de migraciones historicas sin down de datos no sustituyen el backup.
-- No desplegar Q5.2c aisladamente: el seed de Q5.3 valida el catalogo migrado y Q5.4 debe
-  restringir nuevas operaciones a delegaciones oficiales activas.
+- No desplegar Q5.2c aisladamente: el seed de Q5.3 y las restricciones operativas Q5.4 deben estar incluidos en la version candidata validada.
 - La reasignacion de seis expedientes de prueba es una operacion local
   separada (Q5.2d); no replicarla en produccion.
 - Validar efectos regionales historicos de RETIRO y conservar importes y
@@ -68,3 +67,11 @@
 ### Seed territorial (Q5.3)
 
 Ejecutar migraciones antes de `seed:initial`. El seed valida el conjunto oficial activo (46 pares) antes de escribir otros catalogos; no crea CENTRO sinteticos, no reactiva historicos ni corrige discrepancias. Un catalogo inconsistente requiere diagnostico autorizado. El workflow de concurrencia ejecuta el seed dos veces en una base desechable.
+
+### Importaciones territoriales (Q5.4)
+
+- Migracion 2030000000000: permite region de alcance nula y agrega distribucion_territorial JSONB nullable. Los lotes legados conservan sus valores y quedan con distribucion nula; no se fabrican historicos.
+- Un lote automatico resuelve cada delegacion por el catalogo oficial y registra la distribucion de filas efectivamente importadas. Una region seleccionada es una restriccion, no un mecanismo de reasignacion. Delegaciones vacias, desconocidas, inactivas o incompatibles generan errores por fila. No se permite crear delegaciones ni usar un default.
+- La reversion de 2030000000000 se bloquea cuando existe historial nuevo. No forzar la perdida de la distribucion territorial. Al comparar el historial con el respaldo anterior, excluir exclusivamente la columna nueva (debe ser nula para lotes legados).
+- Catalogos territoriales de solo lectura en API y UI; nuevas asignaciones deben ser oficiales y activas. Las consultas historicas mantienen todas las delegaciones.
+- Antes del merge y del despliegue: QA de captura, importacion multirregional, conflictos, historial, filtros y exportaciones, migraciones y recuperacion sobre una copia desechable del esquema real. Registrar SHA y resultados; no aplicar la reasignacion local de seis expedientes en produccion.
