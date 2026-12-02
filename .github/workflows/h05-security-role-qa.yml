@@ -1,7 +1,7 @@
 name: H05 - Auditoria estricta y QA de siete roles
 on:
   push:
-    branches: [chore/h05-seguridad-qa-final, feat/h05-catalogo-territorial-operativo]
+    branches: [chore/h05-seguridad-qa-final, feat/h05-catalogo-territorial-operativo, fix/h06-preservacion-historica-produccion]
     paths:
       - '.github/workflows/h05-security-role-qa.yml'
       - 'backend/infracciones-api/**'
