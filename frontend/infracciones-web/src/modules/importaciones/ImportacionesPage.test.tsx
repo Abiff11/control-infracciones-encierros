@@ -103,6 +103,30 @@ describe("Historial territorial de importaciones", () => {
     expect(getImportacionInfraccionesDetalle).toHaveBeenCalledWith("test", 1);
   });
 
+  it("conserva el historial de la consulta más reciente si otra responde tarde", async () => {
+    type Resumen = ImportacionDetalleResponse["importacion"];
+    let resolverAnterior: (value: Resumen[]) => void = () => {};
+    const pendiente = new Promise<Resumen[]>((resolve) => {
+      resolverAnterior = resolve;
+    });
+    vi.mocked(getImportacionesInfracciones)
+      .mockReturnValueOnce(pendiente)
+      .mockResolvedValueOnce([nuevo.importacion]);
+
+    render(<ImportacionesPage catalogs={null} token="test" onImportCompleted={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Año"), { target: { value: "2026" } });
+    fireEvent.click(screen.getByRole("button", { name: "Actualizar" }));
+
+    expect(await screen.findByText("nuevo.xlsx")).toBeInTheDocument();
+    expect(getImportacionesInfracciones).toHaveBeenLastCalledWith("test", {
+      anio: 2026,
+      idRegion: undefined,
+    });
+    await act(async () => { resolverAnterior([anterior.importacion]); });
+    expect(screen.getByText("nuevo.xlsx")).toBeInTheDocument();
+    expect(screen.queryByText("legado.xlsx")).not.toBeInTheDocument();
+  });
+
   it("ignora una respuesta tardía de un lote seleccionado anteriormente", async () => {
     let resolverAnterior: (value: ImportacionDetalleResponse) => void = () => {};
     const pendiente = new Promise<ImportacionDetalleResponse>((resolve) => {

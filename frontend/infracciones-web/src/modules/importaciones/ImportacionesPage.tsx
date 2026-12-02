@@ -261,6 +261,7 @@ function ImportacionesPage({
 
   const previewVersion = useRef(0);
   const detailVersion = useRef(0);
+  const importsVersion = useRef(0);
   const regionId = toNumber(form.idRegion);
   const selectedYear = toNumber(form.anio);
   const preview = previewState.data;
@@ -273,6 +274,7 @@ function ImportacionesPage({
   );
 
   async function loadImportaciones(): Promise<void> {
+    const version = ++importsVersion.current;
     setImportsState((current) => ({
       ...current,
       status: "loading",
@@ -285,12 +287,14 @@ function ImportacionesPage({
         idRegion: regionId,
       });
 
+      if (version !== importsVersion.current) return;
       setImportsState({
         status: "ready",
         data: response,
         error: null,
       });
     } catch (error) {
+      if (version !== importsVersion.current) return;
       setImportsState({
         status: "error",
         data: null,
