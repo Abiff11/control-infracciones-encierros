@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { isDeepStrictEqual } from 'node:util';
 
 import argon2 from 'argon2';
@@ -1084,6 +1085,101 @@ async function runOperationalE2e(client, actor, ids) {
   console.log('FLUJO_EXPEDIENTE_E2E_OK');
 }
 
+async function runTerritorialImportE2e(client, actor) {
+  assert(isDisposablePaymentDatabase(), 'La importacion E2E requiere una base desechable');
+  const require = createRequire(import.meta.url);
+  const { EXCEL_HEADERS, EXCEL_SHEET_NAME } = require(
+    '../dist/modules/importaciones/utils/excel-infracciones-parser.js',
+  );
+  const catalogSql = 'SELECT * FROM delegacion ORDER BY id_delegacion';
+  const before = (await client.query(catalogSql)).rows;
+  assert(before.filter(row => row.activo).length === 46, 'El seed no conserva 46 delegaciones activas');
+  const suffix = randomUUID().slice(0, 8).toUpperCase();
+  const names = ['CENTRO', 'EL RETIRO', 'TUXTEPEC', 'DESCONOCIDA', ''];
+  const folios = names.map((_, index) => 'Q54-' + suffix + '-' + index);
+  const rows = names.map((name, index) => {
+    const row = Array(EXCEL_HEADERS.length).fill(null);
+    Object.assign(row, {
+      0: name, 1: folios[index], 2: 23, 3: 11, 4: 2026,
+      5: 'PRUEBA', 7: 'TERRITORIAL', 8: 'MASCULINO',
+      10: 'PARTICULAR', 11: 'AUTOMOVIL', 12: 'TSURU', 13: 'NISSAN',
+      14: 2020, 20: 'OAXACA', 23: '10:00:00', 24: 'A',
+      29: 'SOLO INFRACCION', 34: 'OPERATIVO GENERAL',
+    });
+    return row;
+  });
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+    ['CONTROL DE INFRACCIONES'], [...EXCEL_HEADERS], ...rows,
+  ]), EXCEL_SHEET_NAME);
+  const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'buffer', compression: true });
+  async function upload(action, fields = {}) {
+    const data = new FormData();
+    data.append('file', new Blob([buffer], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    }), 'territorial-' + suffix + '.xlsx');
+    data.append('anio', '2026');
+    data.append('crearCatalogosFaltantes', 'false');
+    data.append('crearDelegacionesFaltantes', 'false');
+    if (action === 'confirmar') data.append('modoDuplicados', 'ERROR');
+    for (const [key, value] of Object.entries(fields)) data.set(key, String(value));
+    const response = await fetch(baseUrl + '/api/importaciones/infracciones/' + action, {
+      method: 'POST', headers: authHeaders(actor), body: data,
+    });
+    return { status: response.status, body: await parseResponse(response) };
+  }
+  const expectedPairs = [
+    ['PLAZA', 'CENTRO'],
+    ['VALLES CENTRALES ZONA NORTE', 'RETIRO'],
+    ['CUENCA', 'TUXTEPEC'],
+  ];
+  const preview = await upload('preview');
+  assert(preview.status === 201, 'Q5.4 preview HTTP ' + preview.status + ': ' + JSON.stringify(preview.body));
+  assert(isDeepStrictEqual(preview.body.primeras10Filas.map(row => [
+    row.regionResuelta, row.delegacionResuelta,
+  ]), [...expectedPairs, [null, null], [null, null]]), 'Preview territorial divergente');
+  assert(preview.body.erroresPreliminares.filter(row => row.campo === 'delegacion').length === 2,
+    'Preview debe rechazar dos filas territoriales');
+  const plaza = (await client.query("SELECT id_region FROM region WHERE nombre_region='PLAZA'")).rows[0];
+  const restricted = await upload('preview', { idRegion: plaza.id_region });
+  assert(restricted.status === 201 && restricted.body.primeras10Filas[1].regionResuelta === null,
+    'El filtro regional no debe reasignar RETIRO');
+  const prohibited = await upload('preview', { crearDelegacionesFaltantes: 'true' });
+  assert(prohibited.status === 400, 'El backend debe rechazar creacion territorial automatica');
+  const confirm = await upload('confirmar');
+  assert(confirm.status === 201, 'Q5.4 confirmar HTTP ' + confirm.status + ': ' + JSON.stringify(confirm.body));
+  const lot = confirm.body.importacion;
+  assert(lot.filasImportadas === 3 && lot.filasConError === 2 && lot.region === null,
+    'Conteos/alcance del lote incorrectos: ' + JSON.stringify(lot));
+  const stored = (await client.query(`
+    SELECT i.folio_infraccion, d.nombre_delegacion, r.nombre_region
+    FROM infracciones i JOIN delegacion d USING (id_delegacion)
+    JOIN region r ON r.id_region = d.id_region
+    WHERE i.folio_infraccion = ANY($1) ORDER BY i.folio_infraccion
+  `, [folios])).rows;
+  assert(isDeepStrictEqual(stored.map(row => [row.nombre_region, row.nombre_delegacion]), expectedPairs),
+    'Se perdieron o reasignaron referencias de las filas importadas');
+  const saved = (await client.query(`
+    SELECT id_region, id_delegacion_default, distribucion_territorial
+    FROM importacion_infracciones WHERE id_importacion_infracciones = $1
+  `, [lot.idImportacionInfracciones])).rows[0];
+  assert(saved.id_region === null && saved.id_delegacion_default === null,
+    'El lote automatico no debe inventar un alcance o default');
+  assert(isDeepStrictEqual(saved.distribucion_territorial.map(row => [
+    row.nombreRegion, row.nombreDelegacion, row.filasImportadas,
+  ]), expectedPairs.map(pair => [...pair, 1])), 'Distribucion persistida incorrecta');
+  const cuenca = saved.distribucion_territorial.find(row => row.nombreRegion === 'CUENCA');
+  const history = await authGet(actor, '/api/importaciones/infracciones?anio=2026&idRegion=' +
+    cuenca.idRegion + '&idDelegacion=' + cuenca.idDelegacion);
+  const historyBody = await parseResponse(history);
+  assert(history.ok && Array.isArray(historyBody) &&
+    historyBody.some(row => row.idImportacionInfracciones === lot.idImportacionInfracciones),
+    'El filtro de historial no recupera el lote multirregional');
+  assert(isDeepStrictEqual(before, (await client.query(catalogSql)).rows),
+    'La importacion altero el catalogo territorial');
+  console.log('Q5_4_IMPORTACION_MULTIRREGIONAL_HTTP_E2E_OK: 3 importadas, 2 rechazadas, historial y catalogo preservados');
+}
+
 async function main() {
   assert(
     isDisposablePaymentDatabase(),
@@ -1298,6 +1394,7 @@ async function main() {
     console.log('Pago posterior a la salida conserva VEHICULO_ENTREGADO');
 
     await runOperationalE2e(client, actorA, ids);
+    await runTerritorialImportE2e(client, actorA);
     console.log('CONCURRENCY_SMOKE_OK');
   } finally {
     await client.end();
