@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: Probar overrides acotados a las ramas vulnerables
+      - name: Probar actualizacion de Nest CLI y correcciones sin force
         working-directory: backend/infracciones-api
         env:
           npm_config_engine_strict: "true"
@@ -41,23 +41,17 @@ jobs:
             throw new Error('No existe version reparada estable para ' + name);
           }
           const p = JSON.parse(readFileSync('package.json', 'utf8'));
-          const glob = choose('glob', ['>14.0.5 <15', '>14.0.5 <16']);
-          const minimatch = choose('minimatch', ['>11.0.7 <12', '>11.0.7 <13']);
-          for (const parent of ['@nestjs/cli', '@jest/reporters', 'jest-config', 'jest-runtime']) {
-            p.overrides[parent] = { ...p.overrides[parent], glob };
-          }
-          for (const parent of ['@eslint/config-array', '@typescript-eslint/typescript-estree', 'eslint', '@jest/reporters', 'jest-config', 'jest-runtime']) {
-            p.overrides[parent] = { ...p.overrides[parent], minimatch };
-          }
-          p.overrides['glob@' + glob] = { minimatch };
+          // Probar la corrección oficial sugerida por npm audit, sin forzar upgrades.
+          p.devDependencies['@nestjs/cli'] = '^' + choose('@nestjs/cli', ['>=12.0.15 <13']);
           p.devDependencies.jest = '^30.5.2';
           p.devDependencies['typescript-eslint'] = '^8.74.0';
           p.devDependencies.eslint = '^10.16.0';
+          console.log('S3_CLI', p.devDependencies['@nestjs/cli']);
           console.log('S3_OVERRIDES', JSON.stringify(p.overrides));
           writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n');
           NODE
           npm install --ignore-scripts --no-audit
-          npm install --package-lock-only --ignore-scripts --no-audit
+          npm audit fix --package-lock-only --ignore-scripts --audit-level=moderate || true
           node --input-type=module <<'NODE'
           import { readFileSync } from 'node:fs';
           import assert from 'node:assert/strict';
@@ -76,6 +70,8 @@ jobs:
           full=$?
           set -e
           node -e 'for(const f of process.argv.slice(1)){const a=require(f);console.log(f,JSON.stringify(a.metadata?.vulnerabilities));if(a.error||!a.metadata?.vulnerabilities)process.exit(1)}' "$RUNNER_TEMP/s3/runtime.json" "$RUNNER_TEMP/s3/full.json"
+          node -e 'const a=require(process.argv[1]);for(const [name,v] of Object.entries(a.vulnerabilities??{})) console.log("S3_REMAINING",name,v.severity,JSON.stringify(v.via),JSON.stringify(v.fixAvailable))' "$RUNNER_TEMP/s3/full.json"
+          npm ls glob minimatch --all || true
           test "$runtime" = 0 && test "$full" = 0
           npm run build
           npm run lint
