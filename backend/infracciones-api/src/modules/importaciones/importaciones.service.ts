@@ -109,8 +109,15 @@ export interface ImportacionPreviewResponse {
   erroresPreliminares: Array<RowIssue & { numeroFila: number }>;
 }
 
+export type ImportacionResponse = Omit<
+  ImportacionInfracciones,
+  'creadoPorUsuario'
+> & {
+  creadoPorUsuario: Pick<Usuario, 'idUsuario' | 'nombreUsuario' | 'email'>;
+};
+
 export interface ImportacionDetalleResponse {
-  importacion: ImportacionInfracciones;
+  importacion: ImportacionResponse;
   errores: ImportacionInfraccionError[];
 }
 
@@ -412,7 +419,7 @@ export class ImportacionesService {
 
   async findAll(
     query: ImportacionInfraccionesQueryDto,
-  ): Promise<ImportacionInfracciones[]> {
+  ): Promise<ImportacionResponse[]> {
     const where: FindOptionsWhere<ImportacionInfracciones> = {};
 
     if (query.anio !== undefined) {
@@ -431,7 +438,7 @@ export class ImportacionesService {
       where.delegacionDefault = { idDelegacion: query.idDelegacion };
     }
 
-    return this.importacionesRepository.find({
+    const importaciones = await this.importacionesRepository.find({
       where: query.idRegion || query.idDelegacion
         ? [
             where,
@@ -459,6 +466,7 @@ export class ImportacionesService {
         fechaCreacion: 'DESC',
       },
     });
+    return importaciones.map((importacion) => this.toResponse(importacion));
   }
 
   async findByIdOrFail(
@@ -485,8 +493,16 @@ export class ImportacionesService {
     );
 
     return {
-      importacion,
+      importacion: this.toResponse(importacion),
       errores: importacion.errores,
+    };
+  }
+
+  private toResponse(importacion: ImportacionInfracciones): ImportacionResponse {
+    const { idUsuario, nombreUsuario, email } = importacion.creadoPorUsuario;
+    return {
+      ...importacion,
+      creadoPorUsuario: { idUsuario, nombreUsuario, email },
     };
   }
 
