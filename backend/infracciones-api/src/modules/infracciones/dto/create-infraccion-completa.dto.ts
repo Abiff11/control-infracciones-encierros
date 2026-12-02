@@ -3,9 +3,11 @@ import {
   ArrayUnique,
   IsArray,
   IsDateString,
+  IsDefined,
   IsIn,
   IsInt,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
@@ -189,18 +191,26 @@ export class CreateInfraccionCapturaDto {
 }
 
 export class CreateInfraccionCompletaDto {
+  @IsDefined()
+  @IsObject()
   @ValidateNested()
   @Type(() => CreateInfractorCapturaDto)
   infractor!: CreateInfractorCapturaDto;
 
+  @IsDefined()
+  @IsObject()
   @ValidateNested()
   @Type(() => CreateVehiculoCapturaDto)
   vehiculo!: CreateVehiculoCapturaDto;
 
+  @IsDefined()
+  @IsObject()
   @ValidateNested()
   @Type(() => CreateLugarInfraccionCapturaDto)
   lugarInfraccion!: CreateLugarInfraccionCapturaDto;
 
+  @IsDefined()
+  @IsObject()
   @ValidateNested()
   @Type(() => CreateInfraccionCapturaDto)
   infraccion!: CreateInfraccionCapturaDto;
