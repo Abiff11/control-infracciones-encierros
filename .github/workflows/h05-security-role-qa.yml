@@ -101,7 +101,7 @@ jobs:
         run: |
           set -euo pipefail
           branch=chore/h05-seguridad-qa-final
-          observed="$(gh api repos/"$GITHUB_REPOSITORY"/branches/"$branch" --jq .commit.sha)"
+          observed="$(gh api repos/"$GITHUB_REPOSITORY"/git/ref/heads/"$branch" --jq .object.sha)"
           test "$observed" = "$EXPECTED_SHA"
           for workflow in dashboard-feature-validation.yml concurrency-verification.yml security-verification.yml supply-chain-security.yml container-security.yml codeql.yml; do
             gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref "$branch"
@@ -178,8 +178,6 @@ jobs:
       ENABLE_EXCEL_IMPORT: "true"
       QA_ROLE: ${{ matrix.role }}
       ADMIN_ROL: ${{ matrix.role }}
-      QA_PLAYWRIGHT_DIR: ${{ runner.temp }}/h05-browser
-      QA_EVIDENCE: ${{ runner.temp }}/h05-rbac
     steps:
       - uses: actions/checkout@v7
         with:
@@ -198,6 +196,8 @@ jobs:
           done
           echo "ADMIN_EMAIL=h05-${QA_ROLE,,}@example.test" >> "$GITHUB_ENV"
           echo "ADMIN_NOMBRE=QA $QA_ROLE" >> "$GITHUB_ENV"
+          echo "QA_PLAYWRIGHT_DIR=$RUNNER_TEMP/h05-browser" >> "$GITHUB_ENV"
+          echo "QA_EVIDENCE=$RUNNER_TEMP/h05-rbac" >> "$GITHUB_ENV"
       - name: Preparar PostgreSQL desechable
         working-directory: backend/infracciones-api
         run: |
