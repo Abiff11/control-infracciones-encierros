@@ -96,6 +96,7 @@ jobs:
       - name: Seed catalogs and first ADMIN
         run: |
           npm run seed:initial
+          npm run seed:initial
           npm run seed:admin
 
       - name: Start API and run multi-user concurrency smoke

@@ -58,9 +58,13 @@
   de codigo compatible y restauracion del respaldo bajo mantenimiento.
 - La prueba CI de nueve reversiones conserva la cobertura previa; las
   reversiones de migraciones historicas sin down de datos no sustituyen el backup.
-- No desplegar Q5.2c aisladamente: Q5.3 debe corregir el seed y Q5.4 debe
+- No desplegar Q5.2c aisladamente: el seed de Q5.3 valida el catalogo migrado y Q5.4 debe
   restringir nuevas operaciones a delegaciones oficiales activas.
 - La reasignacion de seis expedientes de prueba es una operacion local
   separada (Q5.2d); no replicarla en produccion.
 - Validar efectos regionales historicos de RETIRO y conservar importes y
   referencias. Registrar evidencias y reabrir escrituras solo tras QA y aprobacion.
+
+### Seed territorial (Q5.3)
+
+Ejecutar migraciones antes de `seed:initial`. El seed valida el conjunto oficial activo (46 pares) antes de escribir otros catalogos; no crea CENTRO sinteticos, no reactiva historicos ni corrige discrepancias. Un catalogo inconsistente requiere diagnostico autorizado. El workflow de concurrencia ejecuta el seed dos veces en una base desechable.
