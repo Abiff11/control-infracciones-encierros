@@ -32,13 +32,19 @@ export class ConfirmarInfraccionesExcelDto {
   @IsString()
   modoDuplicados!: ImportacionInfraccionesModoDuplicados;
 
-  @Transform(({ value }) => value === true || value === 'true' || value === '1')
-  @Type(() => Boolean)
+  @Transform(({ value }) => {
+    if (value === true || value === 'true' || value === '1') return true;
+    if (value === false || value === 'false' || value === '0') return false;
+    return value as unknown;
+  })
   @IsBoolean()
   crearCatalogosFaltantes = false;
 
-  @Transform(({ value }) => value === true || value === 'true' || value === '1')
-  @Type(() => Boolean)
+  @Transform(({ value }) => {
+    if (value === true || value === 'true' || value === '1') return true;
+    if (value === false || value === 'false' || value === '0') return false;
+    return value as unknown;
+  })
   @IsBoolean()
   crearDelegacionesFaltantes = false;
 

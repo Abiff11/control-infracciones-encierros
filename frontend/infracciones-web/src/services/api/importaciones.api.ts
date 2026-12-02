@@ -54,7 +54,9 @@ function buildImportacionFormData(
   const formData = new FormData();
   formData.append('file', payload.file);
   formData.append('anio', String(payload.anio));
-  formData.append('idRegion', String(payload.idRegion));
+  if (payload.idRegion !== undefined) {
+    formData.append('idRegion', String(payload.idRegion));
+  }
 
   if (payload.idDelegacionDefault) {
     formData.append('idDelegacionDefault', String(payload.idDelegacionDefault));
