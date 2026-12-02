@@ -7,7 +7,7 @@ services:
       context: .
       dockerfile: Dockerfile
       target: api-production
-    image: control-infracciones-backend:local
+    image: ${BACKEND_IMAGE:-control-infracciones-backend:local}
     restart: unless-stopped
     init: true
     env_file:
@@ -53,7 +53,7 @@ services:
         VITE_BASE_PATH: /
         VITE_SOCKET_URL: /
         VITE_SOCKET_PATH: /socket.io
-    image: control-infracciones-frontend:local
+    image: ${FRONTEND_IMAGE:-control-infracciones-frontend:local}
     restart: unless-stopped
     init: true
     depends_on:
