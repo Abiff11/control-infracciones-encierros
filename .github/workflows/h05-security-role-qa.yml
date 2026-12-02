@@ -1,0 +1,243 @@
+name: H05 - Publicacion controlada y QA de siete roles
+on:
+  push:
+    branches: [chore/h05-seguridad-qa-final]
+    paths: [.github/workflows/h05-security-role-qa.yml, backend/infracciones-api/scripts/h05-role-browser-qa.mjs]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: h05-role-qa-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/chore/h05-seguridad-qa-final'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      sha: ${{ steps.publish.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Verificar ejecucion aislada original
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 240); do
+            result="$(gh api repos/"$GITHUB_REPOSITORY"/actions/runs/46959135996)"
+            test "$(jq -r .head_sha <<<"$result")" = 3b57a56fb74c304bb896aefa1d181c4ba0af89b1
+            status="$(jq -r .status <<<"$result")"
+            if [ "$status" = completed ]; then
+              test "$(jq -r .conclusion <<<"$result")" = success
+              exit 0
+            fi
+            sleep 20
+          done
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: h05-security-candidates
+          run-id: 46959135996
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/h05-security-input
+      - name: Publicar solo commits verificados de manifiestos y lockfiles
+        id: publish
+        env:
+          INPUT_DIR: ${{ runner.temp }}/h05-security-input
+        run: |
+          set -euo pipefail
+          branch=chore/h05-seguridad-qa-final
+          initial=3b57a56fb74c304bb896aefa1d181c4ba0af89b1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" = "$GITHUB_SHA"
+          test "$(jq -r .initial "$INPUT_DIR/summary.json")" = "$initial"
+          if test -f "$INPUT_DIR/candidate.bundle"; then
+            git bundle verify "$INPUT_DIR/candidate.bundle"
+            git fetch "$INPUT_DIR/candidate.bundle" refs/heads/h05-security-candidate:refs/heads/h05-generated
+            candidate="$(git rev-parse h05-generated)"
+            test "$candidate" = "$(jq -r .head "$INPUT_DIR/summary.json")"
+            git merge-base --is-ancestor "$initial" "$candidate"
+            git config user.name "H05 Security CI"
+            git config user.email "h05-security-ci@users.noreply.github.com"
+            for commit in $(git rev-list --reverse "$initial..$candidate"); do
+              jq -e --arg sha "$commit" '.report | any(.sha == $sha and .status == "PASS")' "$INPUT_DIR/summary.json" >/dev/null
+              test "$(git rev-list --parents -n 1 "$commit" | wc -w)" -eq 2
+              git diff-tree --no-commit-id --name-only -r "$commit" | while IFS= read -r file; do
+                case "$file" in
+                  backend/infracciones-api/package.json|backend/infracciones-api/package-lock.json|frontend/infracciones-web/package.json|frontend/infracciones-web/package-lock.json) ;;
+                  *) echo "Archivo no autorizado: $file"; exit 1 ;;
+                esac
+                if [[ "$file" == */package.json ]]; then
+                  git show "$commit^:$file" | jq -S 'del(.dependencies,.devDependencies,.overrides)' > "$RUNNER_TEMP/before.json"
+                  git show "$commit:$file" | jq -S 'del(.dependencies,.devDependencies,.overrides)' > "$RUNNER_TEMP/after.json"
+                  cmp "$RUNNER_TEMP/before.json" "$RUNNER_TEMP/after.json"
+                fi
+              done
+              git cherry-pick "$commit"
+            done
+            git diff --check "$GITHUB_SHA"..HEAD
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          jq '{report,finalAudit,node}' "$INPUT_DIR/summary.json"
+
+  standard-ci:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Lanzar seis workflows existentes en la rama aislada
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ needs.publish.outputs.sha }}
+        run: |
+          set -euo pipefail
+          branch=chore/h05-seguridad-qa-final
+          observed="$(gh api repos/"$GITHUB_REPOSITORY"/branches/"$branch" --jq .commit.sha)"
+          test "$observed" = "$EXPECTED_SHA"
+          for workflow in dashboard-feature-validation.yml concurrency-verification.yml security-verification.yml supply-chain-security.yml container-security.yml codeql.yml; do
+            gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref "$branch"
+          done
+
+  audit:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.publish.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Auditoria completa sin tolerar severidades moderadas
+        run: |
+          set -uo pipefail
+          mkdir -p "$RUNNER_TEMP/audit"
+          failed=0
+          for dir in backend/infracciones-api frontend/infracciones-web; do
+            (
+              cd "$dir" || exit 1
+              npm ci --no-audit || exit 1
+              npm audit --omit=dev --json --audit-level=moderate > "$RUNNER_TEMP/audit/${dir%%/*}-runtime.json"
+              runtime=$?
+              npm audit --json --audit-level=moderate > "$RUNNER_TEMP/audit/${dir%%/*}-full.json"
+              full=$?
+              test "$runtime" = 0 && test "$full" = 0
+            ) || failed=1
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: h05-strict-audit
+          path: ${{ runner.temp }}/audit/
+          if-no-files-found: error
+          retention-days: 14
+
+  rbac:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [ADMIN, SECCION_PRIMERA, INFRACCIONES, LIBERACIONES, ENCIERRO, CONSULTA, OPERADOR]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: h05_role_qa
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d h05_role_qa"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      NODE_ENV: test
+      PORT: 3000
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DB_DATABASE: h05_role_qa
+      DB_SYNCHRONIZE: "false"
+      CORS_ORIGIN: http://127.0.0.1:5173
+      ENABLE_EXCEL_IMPORT: "true"
+      QA_ROLE: ${{ matrix.role }}
+      ADMIN_ROL: ${{ matrix.role }}
+      QA_PLAYWRIGHT_DIR: ${{ runner.temp }}/h05-browser
+      QA_EVIDENCE: ${{ runner.temp }}/h05-rbac
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.publish.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Generar credenciales sinteticas efimeras
+        run: |
+          set -euo pipefail
+          for key in ADMIN_PASSWORD JWT_SECRET CSRF_SECRET; do
+            value="$(openssl rand -hex 32)"
+            echo "::add-mask::$value"
+            echo "$key=$value" >> "$GITHUB_ENV"
+          done
+          echo "ADMIN_EMAIL=h05-${QA_ROLE,,}@example.test" >> "$GITHUB_ENV"
+          echo "ADMIN_NOMBRE=QA $QA_ROLE" >> "$GITHUB_ENV"
+      - name: Preparar PostgreSQL desechable
+        working-directory: backend/infracciones-api
+        run: |
+          npm ci
+          npm run build
+          npm run migration:run
+          npm run seed:initial
+          npm run seed:admin
+      - name: Preparar frontend y navegador independiente
+        working-directory: frontend/infracciones-web
+        run: |
+          npm ci
+          npm run build
+          mkdir -p "$QA_PLAYWRIGHT_DIR"
+          npm install --prefix "$QA_PLAYWRIGHT_DIR" --save-exact --ignore-scripts playwright@1
+          "$QA_PLAYWRIGHT_DIR/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Ejecutar navegador real, HTTP y conciliacion SQL
+        run: |
+          set -euo pipefail
+          mkdir -p "$QA_EVIDENCE"
+          (cd backend/infracciones-api && exec node dist/main.js) > "$RUNNER_TEMP/qa-api.log" 2>&1 &
+          api=$!
+          (cd frontend/infracciones-web && exec npm run dev -- --host 127.0.0.1 --port 5173 --strictPort) > "$RUNNER_TEMP/qa-web.log" 2>&1 &
+          web=$!
+          trap 'kill "$api" "$web" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/api/health >/dev/null && curl -fsS http://127.0.0.1:5173/ >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = 1
+          cd backend/infracciones-api
+          node scripts/h05-role-browser-qa.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: h05-rbac-${{ matrix.role }}
+          path: ${{ runner.temp }}/h05-rbac/
+          if-no-files-found: warn
+          retention-days: 14

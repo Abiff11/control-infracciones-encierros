@@ -2,6 +2,7 @@ name: H05 - Remediacion y validacion aislada
 on:
   push:
     branches: [chore/h05-seguridad-qa-final]
+    paths: [scripts/h05-security-candidates.mjs]
   workflow_dispatch:
 permissions:
   contents: read
