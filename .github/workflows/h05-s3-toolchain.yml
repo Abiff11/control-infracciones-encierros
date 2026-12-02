@@ -46,21 +46,62 @@ jobs:
           p.devDependencies.jest = '^30.5.2';
           p.devDependencies['typescript-eslint'] = '^8.74.0';
           p.devDependencies.eslint = '^10.16.0';
+          // Conservar las versiones runtime previamente acreditadas aunque npm reubique paquetes.
+          p.overrides['@jridgewell/sourcemap-codec'] = '1.5.5';
+          p.overrides.typeorm = { ...p.overrides.typeorm, ansis: '4.3.1' };
+          const glob = choose('glob', ['>14.0.5 <15']);
+          const minimatch = choose('minimatch', ['>11.0.7 <12']);
+          // Los consumidores de Jest 30 y su instrumentación de cobertura conservan
+          // glob vulnerable; acotar cambios a estas herramientas de desarrollo.
+          for (const name of ['@jest/reporters', 'jest-config', 'jest-runtime', 'test-exclude']) {
+            p.overrides[name] = { ...p.overrides[name], glob: { '.': glob, minimatch } };
+          }
+          p.overrides['test-exclude'].minimatch = minimatch;
+          for (const name of ['@eslint/config-array', '@typescript-eslint/typescript-estree', 'eslint']) {
+            p.overrides[name] = { ...p.overrides[name], minimatch };
+          }
           console.log('S3_CLI', p.devDependencies['@nestjs/cli']);
           console.log('S3_OVERRIDES', JSON.stringify(p.overrides));
           writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n');
           NODE
           npm install --ignore-scripts --no-audit
-          npm audit fix --package-lock-only --ignore-scripts --audit-level=moderate || true
+          npm install --package-lock-only --ignore-scripts --no-audit
           node --input-type=module <<'NODE'
           import { readFileSync } from 'node:fs';
           import assert from 'node:assert/strict';
           const before = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/s3/previous-lock.json', 'utf8')).packages;
           const after = JSON.parse(readFileSync('package-lock.json', 'utf8')).packages;
           function runtime(packages) {
-            return Object.fromEntries(Object.entries(packages).filter(([name, p]) => name && !p.dev).map(([name, p]) => [name, {version:p.version, integrity:p.integrity}]).sort(([a], [b]) => a.localeCompare(b)));
+            const nameOf = (location) => location.split('node_modules/').at(-1);
+            const identity = (location) => {
+              const p = packages[location];
+              return [nameOf(location), p.version, p.integrity ?? p.resolved ?? ''].join('|');
+            };
+            function resolve(location, name) {
+              let current = location;
+              while (true) {
+                const target = (current ? current + '/' : '') + 'node_modules/' + name;
+                if (packages[target]) return identity(target);
+                if (!current) return null;
+                const index = current.lastIndexOf('/node_modules/');
+                current = index < 0 ? '' : current.slice(0, index);
+              }
+            }
+            const records = [];
+            for (const [location, p] of Object.entries(packages)) {
+              if (!location || p.dev) continue;
+              const dependencies = { ...p.dependencies, ...p.optionalDependencies, ...p.peerDependencies };
+              const edges = Object.keys(dependencies).sort().map((name) => [name, resolve(location, name)]);
+              records.push(JSON.stringify([identity(location), edges]));
+            }
+            const root = packages[''];
+            records.push(JSON.stringify(['root', Object.keys(root.dependencies ?? {}).sort().map((name) => [name, resolve('', name)])]));
+            return [...new Set(records)].sort();
           }
-          assert.deepEqual(runtime(after), runtime(before), 'S3 altero el grafo instalado en produccion');
+          // Comparar identidad, versión, integridad y aristas resueltas; el hoisting
+          // no se considera cambio si el grafo de resolución es equivalente.
+          assert.deepEqual(runtime(after), runtime(before), 'S3 altero versiones o resolucion de dependencias de produccion');
+          console.log('S3_RUNTIME_GRAPH_EQUIVALENT');
           NODE
           npm ci --no-audit
           set +e
