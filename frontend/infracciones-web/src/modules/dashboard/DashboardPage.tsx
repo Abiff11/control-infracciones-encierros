@@ -22,6 +22,7 @@ import type {
 } from "../../types/dashboard.types";
 import type { ConceptoPagoOption } from "../../types/operaciones.types";
 import { formatDateInput } from "../../utils/timezone";
+import { formatDelegacionLabel } from "../../utils/delegacion-label";
 import { DashboardAnalyticsOverview } from "./DashboardAnalyticsOverview";
 import { DashboardDistributionsOverview } from "./DashboardDistributionsOverview";
 import { DashboardRevenueOverview } from "./DashboardRevenueOverview";
@@ -462,7 +463,7 @@ function DashboardPage({
                 key={delegacion.idDelegacion}
                 value={delegacion.idDelegacion}
               >
-                {delegacion.nombreDelegacion}
+                {formatDelegacionLabel(delegacion)}
               </option>
             ))}
           </select>
