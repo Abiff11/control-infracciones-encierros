@@ -1,0 +1,116 @@
+name: H05 S3 - Compatibilidad de glob y minimatch
+on:
+  push:
+    branches: [chore/h05-s3-toolchain]
+    paths: [.github/workflows/h05-s3-toolchain.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/chore/h05-s3-toolchain'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Probar overrides acotados a las ramas vulnerables
+        working-directory: backend/infracciones-api
+        env:
+          npm_config_engine_strict: "true"
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/s3"
+          cp package-lock.json "$RUNNER_TEMP/s3/previous-lock.json"
+          node --input-type=module <<'NODE'
+          import { execFileSync } from 'node:child_process';
+          import { readFileSync, writeFileSync } from 'node:fs';
+          function choose(name, ranges) {
+            for (const range of ranges) {
+              try {
+                const data = JSON.parse(execFileSync('npm', ['view', name + '@' + range, 'version', '--json'], { encoding: 'utf8' }));
+                const versions = (Array.isArray(data) ? data : [data]).filter((x) => /^\d+\.\d+\.\d+$/.test(x));
+                versions.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+                if (versions.length) return versions.at(-1);
+              } catch { /* probar otro rango, sin forzar npm */ }
+            }
+            throw new Error('No existe version reparada estable para ' + name);
+          }
+          const p = JSON.parse(readFileSync('package.json', 'utf8'));
+          p.overrides['glob@>=9.0.0 <=14.0.5'] = choose('glob', ['>14.0.5 <15', '>14.0.5 <16']);
+          p.overrides['minimatch@>=7.0.0 <=11.0.7'] = choose('minimatch', ['>11.0.7 <12', '>11.0.7 <13']);
+          p.devDependencies.jest = '^30.5.2';
+          p.devDependencies['typescript-eslint'] = '^8.74.0';
+          p.devDependencies.eslint = '^10.16.0';
+          console.log('S3_OVERRIDES', JSON.stringify(p.overrides));
+          writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n');
+          NODE
+          npm install --package-lock-only --ignore-scripts --no-audit
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import assert from 'node:assert/strict';
+          const before = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/s3/previous-lock.json', 'utf8')).packages;
+          const after = JSON.parse(readFileSync('package-lock.json', 'utf8')).packages;
+          function runtime(packages) {
+            return Object.fromEntries(Object.entries(packages).filter(([name, p]) => name && !p.dev).map(([name, p]) => [name, {version:p.version, integrity:p.integrity}]).sort(([a], [b]) => a.localeCompare(b)));
+          }
+          assert.deepEqual(runtime(after), runtime(before), 'S3 altero el grafo instalado en produccion');
+          NODE
+          npm ci --no-audit
+          set +e
+          npm audit --omit=dev --json --audit-level=moderate > "$RUNNER_TEMP/s3/runtime.json"
+          runtime=$?
+          npm audit --json --audit-level=moderate > "$RUNNER_TEMP/s3/full.json"
+          full=$?
+          set -e
+          node -e 'for(const f of process.argv.slice(1)){const a=require(f);console.log(f,JSON.stringify(a.metadata?.vulnerabilities));if(a.error||!a.metadata?.vulnerabilities)process.exit(1)}' "$RUNNER_TEMP/s3/runtime.json" "$RUNNER_TEMP/s3/full.json"
+          test "$runtime" = 0 && test "$full" = 0
+          npm run build
+          npm run lint
+          npm test -- --runInBand
+          npm run test:cov -- --runInBand
+          git diff --check
+          git diff -- package.json package-lock.json > "$RUNNER_TEMP/s3/candidate.patch"
+          test -s "$RUNNER_TEMP/s3/candidate.patch"
+          echo "$GITHUB_SHA" > "$RUNNER_TEMP/s3/base-sha.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: h05-s3-result
+          path: ${{ runner.temp }}/s3/
+          if-no-files-found: error
+          retention-days: 14
+  publish:
+    needs: candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: h05-s3-result
+          path: ${{ runner.temp }}/s3
+      - name: Publicar solo candidato S3 aprobado
+        run: |
+          set -euo pipefail
+          branch=chore/h05-s3-toolchain
+          test "$GITHUB_REF" = "refs/heads/$branch"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(cat "$RUNNER_TEMP/s3/base-sha.txt")" = "$GITHUB_SHA"
+          test "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" = "$GITHUB_SHA"
+          git apply --check "$RUNNER_TEMP/s3/candidate.patch"
+          git apply --index "$RUNNER_TEMP/s3/candidate.patch"
+          test "$(git diff --cached --name-only | sort)" = "$(printf '%s\n' backend/infracciones-api/package-lock.json backend/infracciones-api/package.json)"
+          git diff --cached --check
+          git config user.name "H05 Security CI"
+          git config user.email "h05-security-ci@users.noreply.github.com"
+          git commit -m "fix(seguridad): corregir glob y minimatch del backend"
+          git push origin "HEAD:refs/heads/$branch"
