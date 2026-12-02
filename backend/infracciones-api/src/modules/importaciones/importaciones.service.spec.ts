@@ -58,11 +58,7 @@ describe('ImportacionesService.findAll', () => {
         if ('idRegion' in query || 'idDelegacion' in query) {
           if (!Array.isArray(actual)) throw new Error('Falta filtro territorial');
           expect(actual[0]).toStrictEqual(expectedWhere);
-          expect(actual[1]).toEqual(
-            expect.objectContaining({
-              distribucionTerritorial: expect.anything(),
-            }),
-          );
+          expect(actual[1]?.distribucionTerritorial).toBeDefined();
         } else {
           expect(actual).toStrictEqual(expectedWhere);
         }

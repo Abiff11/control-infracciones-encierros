@@ -713,11 +713,17 @@ function AdminExpedientesPage({
                             updateCore("idDelegacion", Number(event.target.value))
                           }
                         >
-                          {(catalogs?.delegaciones ?? []).map((item) => (
-                            <option key={item.idDelegacion} value={item.idDelegacion}>
-                              {item.nombreDelegacion}
-                            </option>
-                          ))}
+                          {(catalogs?.delegaciones ?? [])
+                            .filter((item) =>
+                              item.activo === true ||
+                              item.idDelegacion === snapshot?.infraccion.idDelegacion,
+                            )
+                            .map((item) => (
+                              <option key={item.idDelegacion} value={item.idDelegacion}>
+                                {item.region?.nombreRegion ?? "Sin región"} - {item.nombreDelegacion}
+                                {item.activo === false ? " (histórica)" : ""}
+                              </option>
+                            ))}
                         </SelectField>
                       </Field>
                       <Field htmlFor="admin-tipo" label="Tipo procedimiento">
