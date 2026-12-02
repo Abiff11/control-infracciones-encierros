@@ -7,10 +7,11 @@ export class PreviewInfraccionesExcelDto {
   @Min(1900)
   anio!: number;
 
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  idRegion!: number;
+  idRegion?: number;
 
   @IsOptional()
   @Type(() => Number)

@@ -45,7 +45,18 @@ describe('ImportacionesService.findAll', () => {
       try {
         const service = module.get(ImportacionesService);
         await expect(service.findAll(query)).resolves.toEqual([]);
-        expect(find.mock.calls[0]?.[0].where).toStrictEqual(expectedWhere);
+        const actual = find.mock.calls[0]?.[0].where;
+        if ('idRegion' in query || 'idDelegacion' in query) {
+          if (!Array.isArray(actual)) throw new Error('Falta filtro territorial');
+          expect(actual[0]).toStrictEqual(expectedWhere);
+          expect(actual[1]).toEqual(
+            expect.objectContaining({
+              distribucionTerritorial: expect.anything(),
+            }),
+          );
+        } else {
+          expect(actual).toStrictEqual(expectedWhere);
+        }
       } finally {
         await module.close();
       }
