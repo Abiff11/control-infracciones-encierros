@@ -1,0 +1,35 @@
+name: H05 - Remediacion y validacion aislada
+on:
+  push:
+    branches: [chore/h05-seguridad-qa-final]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: h05-remediacion-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  candidates:
+    if: github.ref == 'refs/heads/chore/h05-seguridad-qa-final'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Generar y probar candidatos S1-S5 sin forzar npm
+        env:
+          H05_SECURITY_EVIDENCE: ${{ runner.temp }}/h05-security
+        run: node scripts/h05-security-candidates.mjs
+      - name: Conservar evidencia de cada bloque
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: h05-security-candidates
+          path: ${{ runner.temp }}/h05-security/
+          if-no-files-found: error
+          retention-days: 14
