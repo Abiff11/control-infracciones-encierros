@@ -6,7 +6,7 @@
 - Acceso al repositorio.
 - Variables de entorno definidas para produccion.
 - Migraciones definitivas aplicadas antes del primer despliegue productivo.
-- Carga inicial de catalogos ejecutada con `npm run seed:initial`.
+- En instalaciones nuevas, ejecutar migraciones y el seed inicial con el entorno de herramientas de desarrollo autorizado; la imagen productiva no incluye npm. En bases existentes no ejecutar seeds sin autorizacion independiente.
 
 ## Preparar variables
 
@@ -22,7 +22,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.production build
 
 ## Migraciones y seed
 
-Antes del primer despliegue:
+En una ventana de mantenimiento autorizada, verificar primero el destino, la lista de migraciones pendientes y el respaldo restaurable. En pveserver usar el Compose de servicio real y mantener backend/frontend detenidos. Consultar la puerta de liberacion de `checklist-produccion.md` antes de ejecutar:
 
 ```bash
 ./scripts/migrate.sh
@@ -30,8 +30,8 @@ Antes del primer despliegue:
 
 El seed inicial carga:
 
-- plazas del repositorio `Control_de_personal_PVE` como regiones
-- una delegacion `CENTRO` por region
+- el catalogo territorial se establece mediante migraciones: 10 regiones y 46 delegaciones oficiales activas
+- el seed comprueba ese catalogo antes de escribir otros catalogos; no crea CENTRO sinteticos ni reactiva historicos
 - motivos oficiales de infraccion
 - catalogos base para pruebas y produccion
 
@@ -61,10 +61,10 @@ docker compose -f docker-compose.prod.yml logs -f infracciones_api
 
 ## Rollback basico
 
-1. Detener el stack actual.
-2. Regresar al tag o commit anterior.
-3. Rebuild con la version anterior.
-4. Levantar nuevamente con el mismo `.env.production`.
+1. Suspender el acceso y detener solo los servicios de infracciones, sin detener PostgreSQL compartido.
+2. Identificar SHA, imagen y esquema reales; determinar si la version anterior es compatible con las migraciones aplicadas.
+3. Usar las imagenes de rollback verificadas solo si son compatibles. La restauracion de datos o reversion de migraciones requiere autorizacion separada y evidencia de integridad.
+4. Verificar datos, salud y permisos antes de reabrir el acceso.
 
 ## Notas
 
@@ -73,3 +73,5 @@ docker compose -f docker-compose.prod.yml logs -f infracciones_api
 - Produccion usa el `Dockerfile` raiz multi-stage. Los Dockerfiles internos de backend/frontend no forman parte de la estrategia productiva.
 - Los secretos no deben quedar versionados.
 - `descripcion_motivo` esta persistido para guardar la descripcion real del catalogo oficial.
+
+Para H-05 no utilizar `deploy-with-migrations.sh` como ejecucion desatendida: seguir la secuencia de mantenimiento, respaldo final, migracion, conciliacion y arranque descrita en `checklist-produccion.md`.
