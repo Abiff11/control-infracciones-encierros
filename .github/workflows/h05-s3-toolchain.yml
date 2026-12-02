@@ -41,14 +41,22 @@ jobs:
             throw new Error('No existe version reparada estable para ' + name);
           }
           const p = JSON.parse(readFileSync('package.json', 'utf8'));
-          p.overrides['glob@>=9.0.0 <=14.0.5'] = choose('glob', ['>14.0.5 <15', '>14.0.5 <16']);
-          p.overrides['minimatch@>=7.0.0 <=11.0.7'] = choose('minimatch', ['>11.0.7 <12', '>11.0.7 <13']);
+          const glob = choose('glob', ['>14.0.5 <15', '>14.0.5 <16']);
+          const minimatch = choose('minimatch', ['>11.0.7 <12', '>11.0.7 <13']);
+          for (const parent of ['@nestjs/cli', '@jest/reporters', 'jest-config', 'jest-runtime']) {
+            p.overrides[parent] = { ...p.overrides[parent], glob };
+          }
+          for (const parent of ['@eslint/config-array', '@typescript-eslint/typescript-estree', 'eslint', '@jest/reporters', 'jest-config', 'jest-runtime']) {
+            p.overrides[parent] = { ...p.overrides[parent], minimatch };
+          }
+          p.overrides['glob@' + glob] = { minimatch };
           p.devDependencies.jest = '^30.5.2';
           p.devDependencies['typescript-eslint'] = '^8.74.0';
           p.devDependencies.eslint = '^10.16.0';
           console.log('S3_OVERRIDES', JSON.stringify(p.overrides));
           writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n');
           NODE
+          npm install --ignore-scripts --no-audit
           npm install --package-lock-only --ignore-scripts --no-audit
           node --input-type=module <<'NODE'
           import { readFileSync } from 'node:fs';
