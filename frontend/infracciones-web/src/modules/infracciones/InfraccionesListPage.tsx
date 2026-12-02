@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { canPerformOperationForRole } from "../../app/navigation-access";
+import { canAccessPageForRole, canPerformOperationForRole } from "../../app/navigation-access";
 
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
@@ -800,7 +800,7 @@ function InfraccionesListPage({
           </p>
         </div>
 
-        {roleName?.toUpperCase() !== "ENCIERRO" ? (
+        {canAccessPageForRole(roleName, "nueva-infraccion") ? (
           <div className="button-row">
             <Button variant="primary" type="button" onClick={onNavigateCreate}>
               Nueva infraccion

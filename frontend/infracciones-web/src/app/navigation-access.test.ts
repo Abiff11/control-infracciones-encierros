@@ -66,3 +66,23 @@ describe('navegacion para el rol ENCIERRO', () => {
     expect(getVisibleNavigationItems(NAV_ITEMS, 'ADMIN')).toEqual(NAV_ITEMS);
   });
 });
+
+describe('acceso a captura e importaciones según RBAC del servidor', () => {
+  it.each([
+    ['ADMIN', true, true],
+    ['SECCION_PRIMERA', true, true],
+    ['INFRACCIONES', true, false],
+    ['LIBERACIONES', false, false],
+    ['ENCIERRO', false, false],
+    ['CONSULTA', false, false],
+    ['OPERADOR', true, true],
+    ['DESCONOCIDO', false, false],
+    [undefined, false, false],
+  ] as const)('restringe las páginas y el menú para %s', (role, capture, imports) => {
+    expect(canAccessPageForRole(role, 'nueva-infraccion')).toBe(capture);
+    expect(canAccessPageForRole(role, 'importaciones')).toBe(imports);
+    const visible = getVisibleNavigationItems(NAV_ITEMS, role).map((item) => item.key);
+    expect(visible.includes('nueva-infraccion')).toBe(capture);
+    expect(visible.includes('importaciones')).toBe(imports);
+  });
+});

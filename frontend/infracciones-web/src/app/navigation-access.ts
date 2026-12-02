@@ -14,6 +14,10 @@ const INFRACCIONES_HIDDEN_PAGES = new Set<PageKey>([
   ...ADMIN_ONLY_PAGES,
 ]);
 
+// Mantener estas listas alineadas con CAPTURE_ROLES e IMPORT_ROLES del backend.
+const CAPTURE_ROLES = new Set(['ADMIN', 'SECCION_PRIMERA', 'INFRACCIONES', 'OPERADOR']);
+const IMPORT_ROLES = new Set(['ADMIN', 'SECCION_PRIMERA', 'OPERADOR']);
+
 const ENCIERRO_NAVIGATION_PAGES = new Set<PageKey>([
   'infracciones',
   'reportes-infracciones',
@@ -48,6 +52,9 @@ export function canAccessPageForRole(
   if (role === 'INFRACCIONES') {
     return !INFRACCIONES_HIDDEN_PAGES.has(page);
   }
+
+  if (page === 'nueva-infraccion') return CAPTURE_ROLES.has(role ?? '');
+  if (page === 'importaciones') return IMPORT_ROLES.has(role ?? '');
 
   return !ADMIN_ONLY_PAGES.has(page);
 }

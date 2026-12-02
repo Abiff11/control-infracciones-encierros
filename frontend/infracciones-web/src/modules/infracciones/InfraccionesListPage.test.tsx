@@ -851,3 +851,18 @@ describe("InfraccionesListPage rol ENCIERRO", () => {
     ).toBeEnabled();
   });
 });
+
+describe("InfraccionesListPage permisos de captura", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiMocks.findConceptosPago.mockResolvedValue([]);
+  });
+
+  it.each(["LIBERACIONES", "CONSULTA", "ENCIERRO"])(
+    "oculta Nueva infraccion al rol %s",
+    async (rol) => {
+      await renderWithItem(createItemEnEncierro("EN_ENCIERRO_SIN_PAGO"), rol);
+      expect(screen.queryByRole("button", { name: /Nueva infraccion/i })).not.toBeInTheDocument();
+    },
+  );
+});
