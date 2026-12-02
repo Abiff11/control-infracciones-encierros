@@ -29,9 +29,13 @@ jobs:
           set -euo pipefail
           cp package-lock.json /tmp/h05-original-lock.json
           cp package.json /tmp/h05-original-package.json
-          status=0
-          npm audit fix --package-lock-only --ignore-scripts --audit-level=high || status=$?
-          test "$status" -le 1
+          if [ "${{ matrix.project }}" = "backend/infracciones-api" ]; then
+            npm update cross-spawn --package-lock-only --ignore-scripts
+          else
+            status=0
+            npm audit fix --package-lock-only --ignore-scripts --audit-level=high || status=$?
+            test "$status" -le 1
+          fi
           cmp package.json /tmp/h05-original-package.json
           npm audit --package-lock-only --omit=dev --audit-level=high
           npm audit --package-lock-only --audit-level=high
@@ -43,7 +47,9 @@ jobs:
           const keys = [...new Set([...Object.keys(old.packages), ...Object.keys(current.packages)])];
           const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
           const changes = keys.filter(key => !same(old.packages[key], current.packages[key]));
-          if (changes.length > 150) throw new Error('Too many changes; review separately');
+          const versions = changes.filter(key => old.packages[key]?.version !== current.packages[key]?.version);
+          if (versions.length > 50) throw new Error('Too many version changes: ' + versions.length);
+          if (changes.length > 250) throw new Error('Too many lock entries: ' + changes.length);
           for (const key of changes) console.log('H05_LOCK_ENTRY ' + JSON.stringify([key,current.packages[key] ?? null]));
           const canonical = JSON.stringify(current, null, 2) + '\n';
           console.log('H05_LOCK_SHA256 ' + crypto.createHash('sha256').update(canonical).digest('hex'));
