@@ -260,13 +260,12 @@ function ImportacionesPage({
     );
 
   const previewVersion = useRef(0);
+  const detailVersion = useRef(0);
   const regionId = toNumber(form.idRegion);
   const selectedYear = toNumber(form.anio);
   const preview = previewState.data;
-  const confirm = confirmState.data;
   const imports = importsState.data ?? [];
-  const selectedDetail = detailState.data;
-  const resultDetail = confirm ?? selectedDetail;
+  const resultDetail = detailState.data;
   const resultIssues = resultDetail?.errores ?? [];
   const canPreview = Boolean(file && selectedYear);
   const canConfirm = Boolean(
@@ -308,11 +307,12 @@ function ImportacionesPage({
   }, [token]);
 
   async function loadDetail(idImportacionInfracciones: number): Promise<void> {
-    setDetailState((current) => ({
-      ...current,
+    const version = ++detailVersion.current;
+    setDetailState({
       status: "loading",
+      data: null,
       error: null,
-    }));
+    });
 
     try {
       const response = await getImportacionInfraccionesDetalle(
@@ -320,12 +320,14 @@ function ImportacionesPage({
         idImportacionInfracciones,
       );
 
+      if (version !== detailVersion.current) return;
       setDetailState({
         status: "ready",
         data: response,
         error: null,
       });
     } catch (error) {
+      if (version !== detailVersion.current) return;
       setDetailState({
         status: "error",
         data: null,
@@ -438,6 +440,8 @@ function ImportacionesPage({
       return;
     }
 
+    detailVersion.current += 1;
+    setDetailState(createIdleState<ImportacionDetalleResponse>());
     setConfirmState({
       status: "loading",
       data: null,
@@ -602,7 +606,7 @@ function ImportacionesPage({
             <Button
               type="button"
               variant="secondary"
-              disabled={!canPreview || previewState.status === "loading"}
+              disabled={!canPreview || previewState.status === "loading" || confirmState.status === "loading"}
               onClick={() => void handlePreview()}
             >
               {previewState.status === "loading"
@@ -721,8 +725,11 @@ function ImportacionesPage({
 
         {confirmState.status === "loading" ? (
           <LoadingMessage message="Procesando importación..." />
+        ) : detailState.status === "loading" ? (
+          <LoadingMessage message="Cargando detalle del lote..." />
         ) : resultDetail ? (
           <div className="page-stack">
+            <h3>{resultDetail.importacion.nombreArchivo}</h3>
             {resultDetail.importacion.distribucionTerritorial != null && (
               <div className="table-wrap">
                 <table className="data-table">
@@ -830,6 +837,7 @@ function ImportacionesPage({
                       <Button
                         type="button"
                         variant="link"
+                        disabled={confirmState.status === "loading"}
                         onClick={() =>
                           void loadDetail(item.idImportacionInfracciones)
                         }
