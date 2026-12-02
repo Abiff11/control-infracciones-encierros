@@ -29,8 +29,12 @@ jobs:
           set -euo pipefail
           cp package-lock.json /tmp/h05-original-lock.json
           cp package.json /tmp/h05-original-package.json
-          npm audit fix --package-lock-only --ignore-scripts --audit-level=high
+          status=0
+          npm audit fix --package-lock-only --ignore-scripts --audit-level=high || status=$?
+          test "$status" -le 1
           cmp package.json /tmp/h05-original-package.json
+          npm audit --package-lock-only --omit=dev --audit-level=high
+          npm audit --package-lock-only --audit-level=high
           node <<'NODE'
           const fs = require('node:fs');
           const crypto = require('node:crypto');
