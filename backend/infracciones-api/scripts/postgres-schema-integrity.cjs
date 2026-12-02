@@ -631,6 +631,155 @@ async function assertTerritorialMigration(runner) {
   }
 }
 
+
+async function assertProductionLegacyTerritorialMigration(runner) {
+  const { AddActivoToDelegacion2010000000000 } = require(
+    '../dist/database/migrations/2010000000000-AddActivoToDelegacion'
+  );
+  const { EnableMultiregionalImportHistory2030000000000 } = require(
+    '../dist/database/migrations/2030000000000-EnableMultiregionalImportHistory'
+  );
+  const { CATALOGO_TERRITORIAL_V1 } = require(
+    '../dist/database/migrations/territorial/catalogo-territorial-v1'
+  );
+  const activo = new AddActivoToDelegacion2010000000000();
+  const territorial = territorialMigration();
+  const historial = new EnableMultiregionalImportHistory2030000000000();
+  const readCatalog = async () => ({
+    regiones: await runner.query('SELECT * FROM region ORDER BY id_region'),
+    delegaciones: await runner.query('SELECT * FROM delegacion ORDER BY id_delegacion'),
+  });
+  const readOperational = async () => {
+    const result = {};
+    for (const [table, key] of [
+      ['infracciones', 'id_infraccion'],
+      ['infractor', 'id_infractor'],
+      ['vehiculo', 'id_vehiculo'],
+      ['importacion_infracciones', 'id_importacion_infracciones'],
+      ['importacion_infraccion_error', 'id_importacion_infraccion_error'],
+    ]) {
+      result[table] = await runner.query(
+        'SELECT to_jsonb(t)' +
+          (table === 'importacion_infracciones' ? " - 'distribucion_territorial'" : '') +
+          ' AS fila FROM ' + table + ' t ORDER BY ' + key,
+      );
+    }
+    return result;
+  };
+  await runner.startTransaction();
+  try {
+    // Solo fixture sintetico, sobre el esquema real de CI; nunca datos de produccion.
+    await historial.down(runner);
+    await territorial.down(runner);
+    await activo.down(runner);
+    assert.deepEqual(await readCatalog(), { regiones: [], delegaciones: [] });
+    const fixtures = await createFixture(runner);
+    const [centro] = await runner.query(
+      'SELECT d.id_delegacion, d.id_region FROM delegacion d JOIN infracciones i ' +
+      'ON i.id_delegacion = d.id_delegacion WHERE i.id_infraccion = $1',
+      [fixtures[0].id_infraccion],
+    );
+    await runner.query("UPDATE region SET nombre_region = 'CENTRO' WHERE id_region = $1", [centro.id_region]);
+    await runner.query("UPDATE delegacion SET nombre_delegacion = 'CENTRO' WHERE id_delegacion = $1", [centro.id_delegacion]);
+    const [retiro] = await runner.query(
+      "INSERT INTO delegacion (id_region, nombre_delegacion) VALUES ($1, 'EL RETIRO') RETURNING id_delegacion",
+      [centro.id_region],
+    );
+    await runner.query('UPDATE infracciones SET id_delegacion = $1 WHERE id_infraccion = $2',
+      [retiro.id_delegacion, fixtures[1].id_infraccion]);
+    // Dos expedientes CENTRO y uno EL RETIRO ya existen. Completar los
+    // conteos observados con folios sinteticos, manteniendo las FK reales.
+    await runner.query(
+      `INSERT INTO infracciones (
+        id_infractor, id_delegacion, id_vehiculo, id_lugar_infraccion,
+        id_tipo_procedimiento, id_estatus_infraccion, id_usuario_captura,
+        folio_infraccion, fecha_infraccion, hora_infraccion
+      )
+      SELECT i.id_infractor, $2, i.id_vehiculo, i.id_lugar_infraccion,
+        i.id_tipo_procedimiento, i.id_estatus_infraccion, i.id_usuario_captura,
+        'H06-' || $3::text || '-' || n, i.fecha_infraccion, i.hora_infraccion
+      FROM infracciones i CROSS JOIN generate_series(1, $4::int) n
+      WHERE i.id_infraccion = $1`,
+      [fixtures[0].id_infraccion, centro.id_delegacion, 'CENTRO', 29332],
+    );
+    await runner.query(
+      `INSERT INTO infracciones (
+        id_infractor, id_delegacion, id_vehiculo, id_lugar_infraccion,
+        id_tipo_procedimiento, id_estatus_infraccion, id_usuario_captura,
+        folio_infraccion, fecha_infraccion, hora_infraccion
+      )
+      SELECT i.id_infractor, $2, i.id_vehiculo, i.id_lugar_infraccion,
+        i.id_tipo_procedimiento, i.id_estatus_infraccion, i.id_usuario_captura,
+        'H06-RETIRO-' || n, i.fecha_infraccion, i.hora_infraccion
+      FROM infracciones i CROSS JOIN generate_series(1, 74) n
+      WHERE i.id_infraccion = $1`,
+      [fixtures[1].id_infraccion, retiro.id_delegacion],
+    );
+    await runner.query(
+      `INSERT INTO importacion_infracciones (
+        anio, id_region, id_delegacion_default, nombre_archivo, nombre_hoja,
+        estado, modo_duplicados, creado_por_usuario_id
+      ) SELECT 2026, $1, CASE WHEN n <= 2 THEN $2::int ELSE NULL END,
+        'H06-sintetico-' || n || '.xlsx', 'INFRACCIONES', 'IMPORTADA', 'OMITIR', $3
+      FROM generate_series(1, 4) n`,
+      [centro.id_region, centro.id_delegacion, fixtures[0].id_usuario],
+    );
+    const before = await readCatalog();
+    const operational = await readOperational();
+    assert.equal(operational.infracciones.length, 29409);
+    assert.equal(operational.importacion_infracciones.length, 4);
+    assert.deepEqual(await runner.query(
+      'SELECT id_delegacion, COUNT(*)::int AS total FROM infracciones GROUP BY id_delegacion ORDER BY id_delegacion',
+    ), [
+      { id_delegacion: centro.id_delegacion, total: 29334 },
+      { id_delegacion: retiro.id_delegacion, total: 75 },
+    ]);
+
+    await activo.up(runner);
+    // Cualquier otro traslado incompatible debe continuar bloqueado.
+    const [wrong] = await runner.query(
+      "INSERT INTO delegacion (id_region, nombre_delegacion) VALUES ($1, 'TUXTEPEC') RETURNING id_delegacion",
+      [centro.id_region],
+    );
+    const invalidCatalog = await readCatalog();
+    await assert.rejects(territorial.up(runner), /asociacion oficial incompatible/);
+    assert.deepEqual(await readCatalog(), invalidCatalog);
+    assert.equal(await runner.hasTable('regularizacion_territorial_v1'), false);
+    await runner.query('DELETE FROM delegacion WHERE id_delegacion = $1', [wrong.id_delegacion]);
+
+    await territorial.up(runner);
+    await historial.up(runner);
+    const after = await readCatalog();
+    assert.equal(after.regiones.length, 11);
+    assert.equal(after.delegaciones.length, 48);
+    assert.deepEqual(after.regiones.find((r) => r.id_region === centro.id_region), before.regiones[0]);
+    for (const historical of before.delegaciones) {
+      assert.deepEqual(after.delegaciones.find((d) => d.id_delegacion === historical.id_delegacion),
+        { ...historical, activo: false });
+    }
+    const actual = await runner.query(
+      'SELECT r.nombre_region, d.nombre_delegacion FROM delegacion d ' +
+      'JOIN region r ON r.id_region = d.id_region WHERE d.activo',
+    );
+    assert.deepEqual(actual.map((r) => r.nombre_region + '|' + r.nombre_delegacion).sort(),
+      CATALOGO_TERRITORIAL_V1.flatMap((r) => r.delegaciones.map((d) => r.nombreRegion + '|' + d)).sort());
+    assert.deepEqual(await readOperational(), operational);
+    assert.equal((await runner.query(
+      'SELECT COUNT(*)::int AS total FROM importacion_infracciones WHERE distribucion_territorial IS NOT NULL',
+    ))[0].total, 0);
+    await territorial.up(runner);
+    assert.deepEqual(await readCatalog(), after);
+    await historial.down(runner);
+    await territorial.down(runner);
+    await activo.down(runner);
+    assert.deepEqual(await readCatalog(), before);
+    assert.deepEqual(await readOperational(), operational);
+    console.log('H06: 29409 expedientes sinteticos, 4 lotes, 46 activas, 2 historicas, integridad e idempotencia/reversion PASS');
+  } finally {
+    await runner.rollbackTransaction();
+  }
+}
+
 async function assertDatabaseBehavior(runner) {
   await runner.startTransaction();
   try {
@@ -913,6 +1062,7 @@ async function main() {
     await assertSchema(dataSource, runner);
     await assertMultiregionalHistory(runner);
     await assertTerritorialMigration(runner);
+    await assertProductionLegacyTerritorialMigration(runner);
     await assertDatabaseBehavior(runner);
     await assertSchema(dataSource, runner);
   } finally {
