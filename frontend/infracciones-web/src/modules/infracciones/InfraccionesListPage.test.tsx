@@ -138,7 +138,7 @@ function createItem(
   };
 }
 
-async function renderWithItem(item: InfraccionListItem, roleName?: string) {
+async function renderWithItem(item: InfraccionListItem, roleName: string = "OPERADOR") {
   apiMocks.getInfracciones.mockResolvedValue({
     data: [item],
     meta: {
@@ -863,6 +863,18 @@ describe("InfraccionesListPage permisos de captura", () => {
     async (rol) => {
       await renderWithItem(createItemEnEncierro("EN_ENCIERRO_SIN_PAGO"), rol);
       expect(screen.queryByRole("button", { name: /Nueva infraccion/i })).not.toBeInTheDocument();
+    },
+  );
+});
+
+describe("InfraccionesListPage restricciones de operaciones", () => {
+  it.each(["CONSULTA", "LIBERACIONES", "SECCION_PRIMERA"])(
+    "no ofrece registrar pago al rol %s",
+    async (role) => {
+      vi.clearAllMocks();
+      apiMocks.findConceptosPago.mockResolvedValue([]);
+      await renderWithItem(createItemEnEncierro("EN_ENCIERRO_SIN_PAGO"), role);
+      expect(screen.queryByRole("button", { name: "Registrar pago" })).not.toBeInTheDocument();
     },
   );
 });
