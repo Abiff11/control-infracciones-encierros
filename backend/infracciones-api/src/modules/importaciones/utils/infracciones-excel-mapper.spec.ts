@@ -52,48 +52,64 @@ describe('resolveClasificacionOperativa', () => {
   it.each([null, undefined, '', '   ', '\t'])(
     'rechaza la clasificacion vacia %s',
     (value) => {
-      expect(resolveClasificacionOperativa(value, null)).toEqual({
+      const { issue, ...classification } = resolveClasificacionOperativa(
+        value,
+        null,
+      );
+      const { mensaje, ...issueDetails } = issue ?? {};
+
+      expect({ ...classification, issue: issueDetails }).toEqual({
         claveTipoProcedimiento: null,
         debeRegistrarRetencion: null,
         issue: {
           tipo: RowIssueType.ERROR,
           campo: 'soloInfraccionOVehiculoDetenido',
           valor: null,
-          mensaje: expect.stringContaining('obligatoria'),
         },
       });
+      expect(mensaje).toContain('obligatoria');
     },
   );
 
   it.each(['DESCONOCIDA', 'NO APLICA', 'SOLO', 123, false])(
     'rechaza la clasificacion desconocida %s',
     (value) => {
-      expect(resolveClasificacionOperativa(value, null)).toEqual({
+      const { issue, ...classification } = resolveClasificacionOperativa(
+        value,
+        null,
+      );
+      const { mensaje, ...issueDetails } = issue ?? {};
+
+      expect({ ...classification, issue: issueDetails }).toEqual({
         claveTipoProcedimiento: null,
         debeRegistrarRetencion: null,
         issue: {
           tipo: RowIssueType.ERROR,
           campo: 'soloInfraccionOVehiculoDetenido',
           valor: String(value).toUpperCase(),
-          mensaje: expect.stringContaining('desconocida'),
         },
       });
+      expect(mensaje).toContain('desconocida');
     },
   );
 
   it('rechaza solo infraccion con encierro indicado', () => {
-    expect(
-      resolveClasificacionOperativa('SOLO INFRACCION', ' encierro qa '),
-    ).toEqual({
+    const { issue, ...classification } = resolveClasificacionOperativa(
+      'SOLO INFRACCION',
+      ' encierro qa ',
+    );
+    const { mensaje, ...issueDetails } = issue ?? {};
+
+    expect({ ...classification, issue: issueDetails }).toEqual({
       claveTipoProcedimiento: null,
       debeRegistrarRetencion: null,
       issue: {
         tipo: RowIssueType.ERROR,
         campo: 'encierro',
         valor: 'ENCIERRO QA',
-        mensaje: expect.stringContaining('solo infraccion'),
       },
     });
+    expect(mensaje).toContain('solo infraccion');
   });
 
   it('mantiene valido el detenido sin encierro para su advertencia en el servicio', () => {
