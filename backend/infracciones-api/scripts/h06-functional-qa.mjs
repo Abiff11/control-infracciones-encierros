@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { runAdminObservationQa } from './h06-admin-observation-qa.mjs';
 import { createRequire } from 'node:module';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
 import XLSX from 'xlsx';
@@ -302,7 +302,10 @@ try {
     const download=await pending;
     const filename=join(output,'export-seleccion.xlsx');
     await download.saveAs(filename);
-    const book=XLSX.readFile(filename);
+    assert.equal(await download.failure(),null);
+    const bytes=readFileSync(filename);
+    assert(bytes.length>0,'Descarga XLSX vacia');
+    const book=XLSX.read(bytes,{type:'buffer'});
     const data=XLSX.utils.sheet_to_json(book.Sheets.Infracciones,{header:1});
     assert.equal(data.length,2);
     const folio=data[0].indexOf('Folio infraccion');
