@@ -56,6 +56,9 @@ USER root
 RUN apk upgrade --no-cache busybox busybox-binsh ssl_client libcrypto3 libssl3 libexpat brotli-libs curl libcurl libxslt libxml2 musl musl-utils zlib
 COPY nginx/frontend.conf /etc/nginx/conf.d/default.conf
 COPY --from=web-builder /app/frontend/dist /usr/share/nginx/html
+RUN chmod 0644 /etc/nginx/conf.d/default.conf \
+  && find /usr/share/nginx/html -type d -exec chmod 0755 {} + \
+  && find /usr/share/nginx/html -type f -exec chmod 0644 {} +
 USER nginx
 EXPOSE 8080
 CMD ["nginx", "-g", "daemon off;"]
