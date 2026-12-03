@@ -53,7 +53,8 @@ import {
   type RowIssue,
   RowIssueType,
   extractFolioResguardo,
-  isVehiculoDetenido,
+  resolveClasificacionOperativa,
+  type ClasificacionOperativa,
 } from './utils/infracciones-excel-mapper';
 import { parseInfraccionesWorkbook } from './utils/excel-infracciones-parser';
 
@@ -202,6 +203,7 @@ export class ImportacionesService {
 
     const region = await this.resolveAlcanceTerritorial(dto);
     const cache = new Map<string, Delegacion | null>();
+    const tiposCache: CatalogCache<TipoProcedimiento> = new Map();
     const primeras10Filas: PreviewRowOutput[] = [];
     const unknownMotivos = new Set<string>();
     const errors: Array<RowIssue & { numeroFila: number }> = [];
@@ -228,6 +230,19 @@ export class ImportacionesService {
       previewRow.delegacionResuelta = territorial.value?.nombreDelegacion ?? null;
       if (territorial.issue) {
         previewRow.issues = [...previewRow.issues, territorial.issue];
+      }
+      const clasificacion = resolveClasificacionOperativa(
+        row.soloInfraccionOVehiculoDetenido,
+        row.encierro,
+      );
+      if (clasificacion.issue === null) {
+        const tipo = await this.resolveTipoProcedimiento(
+          clasificacion,
+          tiposCache,
+        );
+        if (tipo.issue) {
+          previewRow.issues = [...previewRow.issues, tipo.issue];
+        }
       }
       if (primeras10Filas.length < 10) primeras10Filas.push(previewRow);
 
@@ -609,6 +624,32 @@ export class ImportacionesService {
       return { valid: false, imported: false, omitted: false, issues };
     }
 
+    const clasificacion = resolveClasificacionOperativa(
+      params.row.soloInfraccionOVehiculoDetenido,
+      params.row.encierro,
+    );
+    if (clasificacion.issue !== null) {
+      issues.push({
+        ...clasificacion.issue,
+        numeroFila: params.row.numeroFila,
+      });
+      return { valid: false, imported: false, omitted: false, issues };
+    }
+
+    const resolvedTipoProcedimiento = await this.resolveTipoProcedimiento(
+      clasificacion,
+      params.importCatalogCaches.tiposProcedimiento,
+    );
+    if (resolvedTipoProcedimiento.issue) {
+      issues.push({
+        ...resolvedTipoProcedimiento.issue,
+        numeroFila: params.row.numeroFila,
+      });
+    }
+    if (!resolvedTipoProcedimiento.value) {
+      return { valid: false, imported: false, omitted: false, issues };
+    }
+
     const resolvedSexo = await this.resolveSimpleCatalog(
       this.sexosRepository,
       normalizeSexoText(params.row.sexo),
@@ -679,21 +720,6 @@ export class ImportacionesService {
       });
     }
 
-    const resolvedTipoProcedimiento = await this.resolveSimpleCatalog(
-      this.tiposProcedimientoRepository,
-      'INFRACCION',
-      params.dto.crearCatalogosFaltantes,
-      'nombreTipoProcedimiento',
-      'Tipo procedimiento',
-      params.importCatalogCaches.tiposProcedimiento,
-    );
-    if (resolvedTipoProcedimiento.issue) {
-      issues.push({
-        ...resolvedTipoProcedimiento.issue,
-        numeroFila: params.row.numeroFila,
-      });
-    }
-
     const resolvedEstatus = await this.resolveSimpleCatalog(
       this.estatusInfraccionRepository,
       'CAPTURADA',
@@ -735,7 +761,6 @@ export class ImportacionesService {
       !resolvedClase.value ||
       !resolvedLinea.value ||
       !resolvedDelegacion.value ||
-      !resolvedTipoProcedimiento.value ||
       !resolvedEstatus.value ||
       !resolvedOperativo.value
     ) {
@@ -817,11 +842,7 @@ export class ImportacionesService {
         params.idUsuario,
       )) as { infraccion: { idInfraccion: number } };
 
-    const shouldCreateRetencion = isVehiculoDetenido(
-      params.row.soloInfraccionOVehiculoDetenido,
-    );
-
-    if (shouldCreateRetencion) {
+    if (clasificacion.debeRegistrarRetencion) {
       const resolvedEncierro = await this.resolveEncierro(
         params.row.encierro,
         params.dto.crearCatalogosFaltantes,
@@ -1243,6 +1264,53 @@ export class ImportacionesService {
 
     cache.set(cacheKey, created);
     return { value: created, created: true };
+  }
+
+  private async resolveTipoProcedimiento(
+    clasificacion: Extract<ClasificacionOperativa, { issue: null }>,
+    cache: CatalogCache<TipoProcedimiento>,
+  ): Promise<CatalogResolutionResult<TipoProcedimiento>> {
+    const clave = clasificacion.claveTipoProcedimiento;
+    const error = (
+      mensaje: string,
+    ): CatalogResolutionResult<TipoProcedimiento> => ({
+      value: null,
+      created: false,
+      issue: {
+        tipo: RowIssueType.ERROR,
+        campo: 'claveTipoProcedimiento',
+        valor: clave,
+        mensaje,
+      },
+    });
+
+    if (!cache.has(clave)) {
+      const tipo = await this.tiposProcedimientoRepository.findOne({
+        where: { claveTipoProcedimiento: clave },
+      });
+      cache.set(clave, tipo);
+    }
+
+    const tipo = cache.get(clave) ?? null;
+    if (!tipo) {
+      return error('El tipo de procedimiento canonico no existe.');
+    }
+
+    if (!tipo.activo) {
+      return error('El tipo de procedimiento canonico esta inactivo.');
+    }
+
+    if (
+      !tipo.esTipoExpediente ||
+      !tipo.requiereFolioInfraccion ||
+      !tipo.requiereMotivos ||
+      tipo.requiereNumParteInformativo ||
+      tipo.permiteRetencion !== clasificacion.debeRegistrarRetencion
+    ) {
+      return error('El tipo de procedimiento tiene reglas incompatibles.');
+    }
+
+    return { value: tipo, created: false };
   }
 
   private async resolveSimpleCatalog<T extends ObjectLiteral>(
