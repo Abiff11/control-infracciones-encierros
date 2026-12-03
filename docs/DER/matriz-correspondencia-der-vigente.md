@@ -1,119 +1,95 @@
-# Matriz de correspondencia — DER histórico vs. modelo vigente (bloque 4B.1)
+# Matriz de correspondencia — DER 4B.2 y esquema físico H-06
 
-**Estado:** revisión documental previa al rediseño del DER (bloque 4B.2). Este archivo **no reemplaza** el diagrama histórico ni el diccionario vigente.
+**Corte físico:** 2026-12-03 11:52:19 (UTC−06:00). **Commit:** `aef24a9d59a149b4f76b19e7c0730182eb61903e`. **Fuente:** `schema-h06.json`, SHA-256 `3c777c9d72721dc2be78bfbb518444a6bfb05c1ee4fa6e013890cf3c07f41ef1`.
 
-**Corte de repositorio:** `main` en `c8ba798da7b969d83e89c43ce91485c36563b0bf` (22 de noviembre de 2026).
+Esta matriz complementa y actualiza la [matriz histórica 4B.1](https://github.com/Abiff11/control-infracciones-encierros/blob/aef24a9d59a149b4f76b19e7c0730182eb61903e/docs/DER/matriz-correspondencia-der-vigente.md), que permanece accesible en el historial Git. Se preservan sin cambios el PDF y el Excel históricos. El PDF histórico tiene 24 entidades, 116 renglones de atributos visibles y 30 FK rotuladas según 4B.1; el diccionario histórico tiene 118 campos. No se confunden ambos conteos ni se deducen renombrados físicos sin una migración que los pruebe.
 
-**Referencia de modelado:** `ecab15095b896cc8c5f056a41b4532256b407d8c`. Se verificó que entre esta referencia y el corte actual no cambiaron las entidades `*.entity.ts` ni las migraciones.
+## 1. Conciliación cuantitativa
 
-## 1. Fuentes y método
-
-1. [DER histórico](./INFRACCIONES.pdf), una página, blob Git `01dacab5c7c336111767e26a85d0170f306980aa`.
-2. [Diccionario vigente](../diccionario-datos/diccionario_datos_infracciones_vigente.xlsx), seis hojas; blob Git `a360de4f2cefcd21a88c114df4d84dad0e3d1eff`.
-3. Archivos de entidades TypeORM enlazados por cada tabla en las matrices siguientes. Las hojas **Diccionario**, **Relaciones** y **Restricciones** determinan el detalle del modelo que deberá dibujarse.
-
-Se leyeron los nombres y las filas **visibles** del PDF y se cotejaron por nombre con las columnas documentadas en el Excel. Las equivalencias de nombres se señalan como diferencias a revisar, **no** como evidencia de que se ejecutó un `RENAME COLUMN`. Las cardinalidades de la sección 4 son las documentadas en la hoja `Relaciones`; no se dedujeron de las líneas gráficas del PDF.
-
-## 2. Resumen cuantitativo
-
-| Indicador | PDF histórico | Diccionario vigente | Diferencia |
+| Indicador | 4B.2 | TypeORM H-06 | PostgreSQL H-06 |
 | --- | ---: | ---: | ---: |
-| Entidades / tablas | 24 | 32 | +8 |
-| Filas de campos visibles / campos documentados | 116 | 218 | +102 |
-| FK rotuladas / relaciones FK documentadas | 30 | 44 | +14 |
-| Restricciones y recomendaciones documentadas | No inventariadas de forma comparable | 34 | Requieren revisión independiente |
+| Tablas o entidades | 32 | 32 | 34 |
+| Columnas | 218 | 220 | 227 |
+| Relaciones FK | 44 | No auditadas exhaustivamente | 44 |
+| Migraciones | No inventariadas | 36 archivos | 36 registros |
+| Restricciones | No comparable | No auditadas exhaustivamente | 109 |
+| Índices | No inventariados exhaustivamente | No auditados exhaustivamente | 175 |
 
-De los **218 campos vigentes**, **141** pertenecen a las 24 entidades ya dibujadas y **77** a las ocho entidades que faltan. La cifra **116** es el recuento de renglones de atributos visibles en el PDF; uno de ellos corresponde a la PK de `INFRACCION_MOTIVO`, **sin nombre legible**. Por tanto, no deben interpretarse los conteos como una auditoría física del esquema PostgreSQL.
+Los 218 campos de 4B.2 se localizaron por nombre de tabla y campo; los tipos son equivalentes al normalizar alias PostgreSQL (`int`/`integer`, `decimal`/`numeric`, `varchar`/`character varying`, `timestamp`/`timestamp without time zone`, `timestamptz`/`timestamp with time zone`, `time`/`time without time zone`). Solo `importacion_infracciones.id_region` cambia de obligatoriedad. Se cotejaron los 44 pares FK de origen/destino y los nombres de las 36 migraciones registradas. La revisión de los 32 archivos de entidades comprueba sus nombres de tablas y 220 columnas mapeadas; no sustituye la comparación exhaustiva de todos los decoradores, restricciones y reglas del ORM.
 
-> **Corrección del diagnóstico preliminar:** el recuento directo del PDF arroja **116**, no 118, filas de campo. El recuento de FK rotuladas sí es **30**.
+## 2. Tablas por dominio
 
-## 3. Correspondencia entidad por entidad
+| Tabla física | 4B.2 | PostgreSQL | FK salientes | Observación |
+| --- | ---: | ---: | ---: | --- |
+| `infracciones` | 18 | 18 | 9 | Nombres y tipos de campos anteriores conservados. |
+| `infractor` | 7 | 7 | 1 | Nombres y tipos de campos anteriores conservados. |
+| `infraccion_motivo` | 3 | 3 | 2 | Nombres y tipos de campos anteriores conservados. |
+| `motivo` | 3 | 3 | 0 | Nombres y tipos de campos anteriores conservados. |
+| `infraccion_movimiento` | 7 | 7 | 3 | Nombres y tipos de campos anteriores conservados. |
+| `tipo_procedimiento` | 9 | 9 | 0 | Nombres y tipos de campos anteriores conservados. |
+| `lugar_infraccion` | 2 | 2 | 0 | Nombres y tipos de campos anteriores conservados. |
+| `operativo` | 2 | 2 | 0 | Nombres y tipos de campos anteriores conservados. |
+| `estatus_infraccion` | 2 | 2 | 0 | Nombres y tipos de campos anteriores conservados. |
+| `vehiculo` | 11 | 11 | 3 | Nombres y tipos de campos anteriores conservados. |
+| `clase_vehiculo` | 2 | 2 | 0 | Nombres y tipos de campos anteriores conservados. |
+| `marca_vehiculo` | 2 | 2 | 0 | Nombres y tipos de campos anteriores conservados. |
+| `linea_vehiculo` | 3 | 3 | 1 | Nombres y tipos de campos anteriores conservados. |
+| `servicio` | 2 | 2 | 0 | Nombres y tipos de campos anteriores conservados. |
+| `region` | 2 | 2 | 0 | Nombres y tipos de campos anteriores conservados. |
+| `delegacion` | 3 | 4 | 1 | Añade `activo`. |
+| `sexo` | 2 | 2 | 0 | Nombres y tipos de campos anteriores conservados. |
+| `encierro` | 2 | 2 | 0 | Nombres y tipos de campos anteriores conservados. |
+| `retencion_vehiculo` | 8 | 8 | 2 | Nombres y tipos de campos anteriores conservados. |
+| `salida_vehiculo` | 16 | 16 | 3 | Nombres y tipos de campos anteriores conservados. |
+| `observacion_expediente` | 14 | 14 | 4 | Nombres y tipos de campos anteriores conservados. |
+| `pago_infraccion` | 10 | 10 | 2 | Nombres y tipos de campos anteriores conservados. |
+| `liberacion_vehiculo` | 10 | 10 | 4 | Nombres y tipos de campos anteriores conservados. |
+| `solventacion_sin_pago` | 5 | 5 | 2 | Cardinalidad R43 corregida por índice único. |
+| `concepto_pago` | 3 | 3 | 0 | Nombres y tipos de campos anteriores conservados. |
+| `pago_concepto` | 5 | 5 | 2 | Nombres y tipos de campos anteriores conservados. |
+| `importacion_infracciones` | 19 | 20 | 3 | Añade `distribucion_territorial`; `id_region` admite NULL. |
+| `importacion_infraccion_error` | 9 | 9 | 1 | Nombres y tipos de campos anteriores conservados. |
+| `rol` | 2 | 2 | 0 | Nombres y tipos de campos anteriores conservados. |
+| `usuarios` | 13 | 13 | 1 | Nombres y tipos de campos anteriores conservados. |
+| `auditoria` | 14 | 14 | 0 | Nombres y tipos de campos anteriores conservados. |
+| `auth_login_attempts` | 8 | 8 | 0 | Nombres y tipos de campos anteriores conservados. |
+| `migrations` | 0 | 3 | 0 | Tabla técnica de TypeORM ya existente, antes no documentada. |
+| `regularizacion_territorial_v1` | 0 | 4 | 0 | Tabla técnica creada por migración 35. |
+| **Total** | **218** | **227** | **44** | **+9 columnas documentadas** |
 
-### 3.1 Entidades presentes en ambos modelos (24)
+## 3. Cambios físicos y cobertura técnica
 
-**Convención:** los conteos PDF y vigente son renglones/campos, no cantidad de relaciones. “Sin diferencia de nombres” **no** asegura igualdad de tipos PostgreSQL, nulabilidad, unicidad ni restricciones.
-
-| Entidad / entidad TypeORM | Campos PDF | Campos vigentes | Diferencias identificadas |
-| --- | ---: | ---: | --- |
-| [`INFRACCIONES`](../../backend/infracciones-api/src/modules/infracciones/entities/infraccion.entity.ts) | 15 | 18 | Agregar `id_encierro`, `tipo_documento_referencia`, `folio_documento_referencia`. Revisar tipos: `folio_infraccion` 30→50; `clave_policia` y `num_parte_informativo` 15→50. |
-| [`INFRACTOR`](../../backend/infracciones-api/src/modules/infractores/entities/infractor.entity.ts) | 7 | 7 | Sin diferencia de nombres de campos. |
-| [`REGION`](../../backend/infracciones-api/src/modules/catalogos/entities/region.entity.ts) | 2 | 2 | Sin diferencia de nombres de campos. |
-| [`DELEGACION`](../../backend/infracciones-api/src/modules/catalogos/entities/delegacion.entity.ts) | 3 | 3 | Sin diferencia de nombres de campos. |
-| [`SEXO`](../../backend/infracciones-api/src/modules/catalogos/entities/sexo.entity.ts) | 2 | 2 | PDF: `clave_sexo`; vigente: `nombre_sexo`. |
-| [`SERVICIO`](../../backend/infracciones-api/src/modules/catalogos/entities/servicio.entity.ts) | 2 | 2 | Sin diferencia de nombres de campos. |
-| [`VEHICULO`](../../backend/infracciones-api/src/modules/vehiculos/entities/vehiculo.entity.ts) | 11 | 11 | PDF: `año_modelo`; vigente: `anio_modelo`. |
-| [`CLASE_VEHICULO`](../../backend/infracciones-api/src/modules/catalogos/entities/clase-vehiculo.entity.ts) | 2 | 2 | PDF: `nombre_clase`; vigente: `nombre_clase_vehiculo`. |
-| [`MARCA_VEHICULO`](../../backend/infracciones-api/src/modules/catalogos/entities/marca-vehiculo.entity.ts) | 2 | 2 | PDF: `nombre_marca`; vigente: `nombre_marca_vehiculo`. |
-| [`LINEA_VEHICULO`](../../backend/infracciones-api/src/modules/catalogos/entities/linea-vehiculo.entity.ts) | 3 | 3 | PDF: `nombre_linea`; vigente: `nombre_linea_vehiculo`. |
-| [`LUGAR_INFRACCION`](../../backend/infracciones-api/src/modules/catalogos/entities/lugar-infraccion.entity.ts) | 5 | 2 | PDF: `municipio`, `colonia`, `calle`, `numero`; vigente: `nombre_lugar_infraccion`. No asumir conversión directa de datos. |
-| [`MOTIVO`](../../backend/infracciones-api/src/modules/motivos/entities/motivo.entity.ts) | 3 | 3 | PDF: `clave_motivo`; vigente: `nombre_motivo`. |
-| [`INFRACCION_MOTIVO`](../../backend/infracciones-api/src/modules/infracciones/entities/infraccion-motivo.entity.ts) | 3 | 3 | La fila PK del PDF no tiene nombre; vigente: `id_infraccion_motivo`. No contabilizar como cambio probado de llave. |
-| [`TIPO_PROCEDIMIENTO`](../../backend/infracciones-api/src/modules/catalogos/entities/tipo-procedimiento.entity.ts) | 2 | 9 | PDF: `procedimiento`; vigente: `nombre_tipo_procedimiento`. Agregar `clave_tipo_procedimiento`, `es_tipo_expediente`, `requiere_folio_infraccion`, `requiere_num_parte_informativo`, `requiere_motivos`, `permite_retencion`, `activo`. |
-| [`ENCIERRO`](../../backend/infracciones-api/src/modules/encierros/entities/encierro.entity.ts) | 2 | 2 | Sin diferencia de nombres de campos. |
-| [`OPERATIVO`](../../backend/infracciones-api/src/modules/catalogos/entities/operativo.entity.ts) | 2 | 2 | Sin diferencia de nombres de campos. |
-| [`RETENCION_VEHICULO`](../../backend/infracciones-api/src/modules/encierros/entities/retencion-vehiculo.entity.ts) | 8 | 8 | Sin diferencia de nombres de campos. |
-| [`PAGO_INFRACCION`](../../backend/infracciones-api/src/modules/pagos/entities/pago-infraccion.entity.ts) | 7 | 10 | PDF: `folio_pago`; vigente: `folio_linea_captura`. Agregar `monto_infraccion`, `dias_piso_cobrados`, `monto_dias_piso`. |
-| [`LIBERACION_VEHICULO`](../../backend/infracciones-api/src/modules/liberaciones/entities/liberacion-vehiculo.entity.ts) | 9 | 10 | Agregar FK `id_solventacion_sin_pago`. |
-| [`SALIDA_VEHICULO`](../../backend/infracciones-api/src/modules/encierros/entities/salida-vehiculo.entity.ts) | 9 | 16 | Agregar `modalidad_salida`, `folio_liberacion_presentado`, `placas_cotejadas`, `datos_vehiculo_cotejados`, `nombre_propietario_declarado`, `autorizacion_documental_verificada`, `referencia_documento_liberacion`. |
-| [`ESTATUS_INFRACCION`](../../backend/infracciones-api/src/modules/catalogos/entities/estatus-infraccion.entity.ts) | 2 | 2 | Sin diferencia de nombres de campos. |
-| [`USUARIOS`](../../backend/infracciones-api/src/modules/usuarios/entities/usuario.entity.ts) | 6 | 13 | Agregar `auth_session_version`, `refresh_token_hash`, `refresh_token_expires_at`, `failed_login_attempts`, `locked_until`, `last_login_at`, `password_changed_at`. PDF: `email` varchar(50); vigente: varchar(100). |
-| [`ROL`](../../backend/infracciones-api/src/modules/roles/entities/rol.entity.ts) | 2 | 2 | Sin diferencia de nombres de campos. |
-| [`INFRACCION_MOVIMIENTO`](../../backend/infracciones-api/src/modules/infracciones/entities/infraccion-movimiento.entity.ts) | 7 | 7 | Sin diferencia de nombres de campos. |
-
-### 3.2 Entidades ausentes del PDF (8)
-
-Todas requieren cuadro propio en el nuevo DER. Sus campos completos (77 en total) se encuentran en la hoja `Diccionario`.
-
-| Entidad / entidad TypeORM | Campos vigentes | Propósito / precaución |
-| --- | ---: | --- |
-| [`AUDITORIA`](../../backend/infracciones-api/src/modules/auditoria/entities/auditoria.entity.ts) | 14 | Bitácora de operaciones, contexto HTTP y estados antes/después; `id_usuario` no está marcado FK en el diccionario. |
-| [`AUTH_LOGIN_ATTEMPTS`](../../backend/infracciones-api/src/modules/auth/entities/auth-login-attempt.entity.ts) | 8 | Intentos de autenticación; `id_usuario` no está marcado FK en el diccionario. |
-| [`OBSERVACION_EXPEDIENTE`](../../backend/infracciones-api/src/modules/encierros/entities/observacion-expediente.entity.ts) | 14 | Observaciones sobre infracción y salida, reporte y resolución. |
-| [`IMPORTACION_INFRACCION_ERROR`](../../backend/infracciones-api/src/modules/importaciones/entities/importacion-infraccion-error.entity.ts) | 9 | Errores por fila/campo de un proceso de importación. |
-| [`IMPORTACION_INFRACCIONES`](../../backend/infracciones-api/src/modules/importaciones/entities/importacion-infracciones.entity.ts) | 19 | Metadatos, opciones y resultados de importación. |
-| [`CONCEPTO_PAGO`](../../backend/infracciones-api/src/modules/pagos/entities/concepto-pago.entity.ts) | 3 | Catálogo de conceptos de pago. |
-| [`PAGO_CONCEPTO`](../../backend/infracciones-api/src/modules/pagos/entities/pago-concepto.entity.ts) | 5 | Detalle de concepto e importe asociado a un pago. |
-| [`SOLVENTACION_SIN_PAGO`](../../backend/infracciones-api/src/modules/pagos/entities/solventacion-sin-pago.entity.ts) | 5 | Solventación documental sin registrar un pago. |
-
-## 4. Relaciones FK nuevas que deben agregarse (14)
-
-Se obtuvieron al comparar las **30 FK rotuladas** en el PDF con las **44 FK** de la hoja `Relaciones`. Las otras 30 coinciden por **tabla hija y nombre de FK**; ello **no** verifica que las cardinalidades antiguas estén correctamente dibujadas.
-
-La cardinalidad se expresa **padre / hija**, exactamente como aparece en el Excel. “FK obligatoria” reproduce la columna homónima del diccionario.
-
-| FK en tabla hija → PK de tabla padre | Cardinalidad padre / hija | FK obligatoria |
+| Origen | Objeto | Definición / motivo |
 | --- | --- | --- |
-| `INFRACCIONES.id_encierro` → `ENCIERRO.id_encierro` | 0..1 / 0..N | No |
-| `LIBERACION_VEHICULO.id_solventacion_sin_pago` → `SOLVENTACION_SIN_PAGO.id_solventacion_sin_pago` | 0..1 / 0..N | No |
-| `OBSERVACION_EXPEDIENTE.id_infraccion` → `INFRACCIONES.id_infraccion` | 1 / 0..N | Sí |
-| `OBSERVACION_EXPEDIENTE.id_salida_vehiculo` → `SALIDA_VEHICULO.id_salida_vehiculo` | 1 / 0..N | Sí |
-| `OBSERVACION_EXPEDIENTE.id_usuario_reporta` → `USUARIOS.id_usuario` | 1 / 0..N | Sí |
-| `OBSERVACION_EXPEDIENTE.id_usuario_resuelve` → `USUARIOS.id_usuario` | 0..1 / 0..N | No |
-| `IMPORTACION_INFRACCION_ERROR.id_importacion_infracciones` → `IMPORTACION_INFRACCIONES.id_importacion_infracciones` | 1 / 0..N | Sí |
-| `IMPORTACION_INFRACCIONES.id_region` → `REGION.id_region` | 1 / 0..N | Sí |
-| `IMPORTACION_INFRACCIONES.id_delegacion_default` → `DELEGACION.id_delegacion` | 0..1 / 0..N | No |
-| `IMPORTACION_INFRACCIONES.creado_por_usuario_id` → `USUARIOS.id_usuario` | 1 / 0..N | Sí |
-| `PAGO_CONCEPTO.id_pago_infraccion` → `PAGO_INFRACCION.id_pago_infraccion` | 1 / 0..N | Sí |
-| `PAGO_CONCEPTO.id_concepto_pago` → `CONCEPTO_PAGO.id_concepto_pago` | 1 / 0..N | Sí |
-| `SOLVENTACION_SIN_PAGO.id_infraccion` → `INFRACCIONES.id_infraccion` | 1 / 0..N | Sí |
-| `SOLVENTACION_SIN_PAGO.id_usuario_registra` → `USUARIOS.id_usuario` | 1 / 0..N | Sí |
+| 2010000000000 | `delegacion.activo` | boolean NOT NULL DEFAULT true; selección de delegaciones activas sin borrar historia. |
+| 2020000000000 | `regularizacion_territorial_v1` | `id integer` PK con CHECK (id = 1); `previo`, `posterior`, `referencias` JSONB NOT NULL; bitácora técnica de regularización. |
+| 2030000000000 | `importacion_infracciones.id_region` | integer nullable; FK opcional, admite importación multirregional. |
+| 2030000000000 | `importacion_infracciones.distribucion_territorial` | jsonb nullable; resumen territorial, no añade FK física dentro del JSON. |
+| TypeORM | `migrations` | `id integer` PK con secuencia; `timestamp bigint`, `name character varying`, ambos NOT NULL; no es creación de H-06. |
 
-**Advertencia:** no dibujar enlaces adicionales solo por la presencia de campos llamados `id_usuario`. Por ejemplo, `AUDITORIA.id_usuario` y `AUTH_LOGIN_ATTEMPTS.id_usuario` no están identificados como FK en la hoja `Diccionario` ni en las 44 relaciones documentadas. Primero habría que verificar una FK real en entidades/migraciones.
+## 4. Relaciones y cardinalidad
 
-## 5. Aspectos del dibujo por corregir en 4B.2
+No se agregan ni eliminan FK respecto a 4B.2. R38 (`region` → `importacion_infracciones`) cambia de `1 / 0..N` a `0..1 / 0..N`. R43 (`infracciones` → `solventacion_sin_pago`) se corrige de `1 / 0..N` a `1 / 0..1`. R18 y R26 conservan `1 / 0..1` respaldado por índices únicos globales. El mínimo de hijos es cero; las reglas de negocio adicionales no se deducen de las FK.
 
-1. **Cobertura:** representar las 32 entidades y los 218 campos con PK y FK según el diccionario, incluyendo ocho entidades ausentes y las 14 nuevas relaciones.
-2. **Nombres de columnas:** utilizar los nombres vigentes, no los del PDF; revisar especialmente `LUGAR_INFRACCION`, `TIPO_PROCEDIMIENTO`, `PAGO_INFRACCION`, `SEXO` y la PK sin nombre de `INFRACCION_MOTIVO`.
-3. **Tipos:** tomar el tipo PostgreSQL del Excel, no copiar automáticamente `datetime` o longitudes `varchar` históricas. Ejemplos verificables: `INFRACCIONES.folio_infraccion` pasa de `varchar(30)` en PDF a `varchar(50)` documentado; `USUARIOS.email` de `varchar(50)` a `varchar(100)`.
-4. **Cardinalidades / opcionalidad:** transcribir y revisar las 44 relaciones de la hoja `Relaciones`, diferenciando claramente las FK obligatorias de las opcionales.
-5. **Restricciones:** consultar las **34** entradas de la hoja `Restricciones` para señalar unicidades, índices y condiciones relevantes. No reinterpretarlas como 34 restricciones físicas verificadas en PostgreSQL.
-6. **Legibilidad:** preparar vista general por módulos y vistas de detalle; evitar superponer 44 enlaces en un solo plano.
-7. **Trazabilidad:** conservar `docs/DER/INFRACCIONES.pdf` como histórico. Crear nuevo fuente editable y PDF **solo** tras aprobar el bloque 4B.2.
+`auditoria.id_usuario` y `auth_login_attempts.id_usuario` carecen de FK física. Las tablas técnicas no incorporan FK. Los 44 enlaces y sus acciones referenciales están en el modelo JSON y en el índice de relaciones del DER.
 
-## 6. Criterios de aceptación y límites de este bloque
+## 5. Restricciones, índices y límites
 
-- **4B.1:** una matriz versionada con 24 entidades existentes, 8 nuevas, cambios nominales, 14 FK adicionales y referencias rastreables al código y Excel.
-- **No realizado aquí:** un DER nuevo, cambios en entidades TypeORM, ajustes de migración, pruebas con datos productivos o verificaciones de llaves en un PostgreSQL real.
-- **Pendiente de revisión humana:** correspondencia de tipos y nombres, criterio de agrupación por módulo y conveniencia del formato editable para el nuevo DER.
+Las 109 restricciones físicas se desglosan en 34 PK, 44 FK, 21 UNIQUE y 10 CHECK. Existen seis índices únicos independientes de restricciones PK/UNIQUE, identificados por comparación de nombre y tabla con el catálogo de restricciones:
 
-**Siguiente bloque propuesto, sujeto a autorización:** 4B.2, generar el diagrama actualizado sin reemplazar el PDF histórico.
+- `liberacion_vehiculo.uq_liberacion_vehiculo_folio_liberacion`.
+- `observacion_expediente.uq_observacion_salida_campo`.
+- `pago_infraccion.uq_pago_infraccion_folio_linea_captura`.
+- `retencion_vehiculo.uq_retencion_vehiculo_id_infraccion`.
+- `salida_vehiculo.uq_salida_folio_liberacion_presentado`.
+- `salida_vehiculo.uq_salida_vehiculo_id_retencion_vehiculo`.
+
+La unicidad de `solventacion_sin_pago.id_infraccion` está respaldada por una restricción UNIQUE con índice asociado, no se cuenta de nuevo como índice único independiente.
+
+Se detectaron 17 pares de índices con definición visible equivalente (5 en `infracciones`, 5 en `infractor`, 6 en `vehiculo`, 1 en `infraccion_motivo`). Son candidatos a revisión, no una autorización para eliminarlos: faltan análisis de dependencias, uso, tamaño y rendimiento. No se alteró el esquema.
+
+La extracción contiene 33 secuencias, sin vistas ni triggers propios. No certifica propiedad `OWNED BY`, permisos ni comportamiento de aplicación más allá de los metadatos registrados. No incluye filas de datos operativos.
+
+## 6. Validación e integración
+
+La versión M-09.2 aprobada se entrega en PDF, Drawio y JSON sin modificar bytes; esta matriz y el README documentan la transición. El diccionario H-06 y la memoria técnica se integran en bloques posteriores de M-09.5. La revisión del PR y sus checks sigue pendiente; no se autoriza merge ni despliegue con este documento.
