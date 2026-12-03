@@ -289,7 +289,13 @@ try {
     const modal=page.locator('.report-modal-shell');
     await modal.getByRole('button',{name:/^Seleccionadas/}).click();
     await modal.getByRole('tab',{name:'Vista previa',exact:true}).click();
-    await modal.getByText('H06-QA-006',{exact:true}).waitFor();
+    const preview=modal.locator('#report-tabpanel-preview');
+    await preview.getByRole('cell',{name:'H06-QA-006',exact:true}).first().waitFor();
+    const headers=await preview.locator('thead th').allTextContents();
+    const folioIndex=headers.indexOf('Folio infraccion');
+    assert(folioIndex>=0);
+    assert.equal(await preview.locator('tbody tr').count(),1);
+    assert.equal(await preview.locator('tbody tr').first().locator('td').nth(folioIndex).innerText(),'H06-QA-006');
     await page.screenshot({path:join(output,'reporte-preview.png'),fullPage:true});
     const pending=page.waitForEvent('download');
     await modal.getByRole('button',{name:'Exportar Excel',exact:true}).click();
