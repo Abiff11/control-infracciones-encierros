@@ -1,5 +1,6 @@
 // Aceptacion funcional H06: solo runner desechable, sin datos reales.
 import assert from 'node:assert/strict';
+import { runAdminObservationQa } from './h06-admin-observation-qa.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -303,7 +304,7 @@ try {
     assert.equal(data[1][folio],'H06-QA-006');
     return {rows:1,folio:'H06-QA-006'};
   });
-  await check('QA-02 y QA-12 conciliacion final',async()=>{
+  await check('QA-02 y QA-12 conciliacion posterior a importaciones',async()=>{
     const final=await counts(await tables());
     assert.equal(final.infracciones,4);
     assert.equal(final.infractor,4);
@@ -322,6 +323,7 @@ try {
     writeFileSync(join(output,'final.json'),JSON.stringify(final,null,2));
     return {counts:final,dashboard:dash.resumen};
   });
+  await runAdminObservationQa({check,rows,counts,tables,request,json,base,output});
   await check('QA-01 cierre visual e invalidacion de sesion',async()=>{
     const modal=page.locator('.report-modal-shell');
     const cancel=modal.getByRole('button',{name:'Cancelar',exact:true});
