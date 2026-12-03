@@ -1,0 +1,107 @@
+name: H06 - Aceptacion funcional e importaciones
+on:
+  push:
+    branches: [fix/h06-preservacion-historica-produccion]
+    paths:
+      - '.github/workflows/h06-functional-qa.yml'
+      - 'backend/infracciones-api/**'
+      - 'frontend/infracciones-web/**'
+permissions:
+  contents: read
+concurrency:
+  group: h06-functional-qa-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  functional:
+    name: Aceptacion territorial, importacion y conciliacion
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: h06_functional_qa
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d h06_functional_qa"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      NODE_ENV: test
+      PORT: 3000
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DB_DATABASE: h06_functional_qa
+      DB_SYNCHRONIZE: "false"
+      CORS_ORIGIN: http://127.0.0.1:5173
+      ENABLE_EXCEL_IMPORT: "true"
+      QA_ROLE: ADMIN
+      ADMIN_ROL: ADMIN
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Generar credenciales sinteticas efimeras
+        run: |
+          set -euo pipefail
+          for key in ADMIN_PASSWORD JWT_SECRET CSRF_SECRET; do
+            value="$(openssl rand -hex 32)"
+            echo "::add-mask::$value"
+            echo "$key=$value" >> "$GITHUB_ENV"
+          done
+          echo "ADMIN_EMAIL=h06-${QA_ROLE,,}@example.test" >> "$GITHUB_ENV"
+          echo "ADMIN_NOMBRE=QA $QA_ROLE" >> "$GITHUB_ENV"
+          echo "QA_PLAYWRIGHT_DIR=$RUNNER_TEMP/h06-browser" >> "$GITHUB_ENV"
+          echo "QA_EVIDENCE=$RUNNER_TEMP/h06-functional" >> "$GITHUB_ENV"
+      - name: Preparar PostgreSQL desechable
+        working-directory: backend/infracciones-api
+        run: |
+          npm ci
+          npm run build
+          npm run migration:run
+          npm run seed:initial
+          npm run seed:admin
+      - name: Preparar frontend y navegador independiente
+        working-directory: frontend/infracciones-web
+        run: |
+          npm ci
+          npm run build
+          mkdir -p "$QA_PLAYWRIGHT_DIR"
+          npm install --prefix "$QA_PLAYWRIGHT_DIR" --save-exact --ignore-scripts playwright@1
+          "$QA_PLAYWRIGHT_DIR/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Ejecutar navegador real, HTTP y conciliacion SQL
+        run: |
+          set -euo pipefail
+          mkdir -p "$QA_EVIDENCE"
+          (cd backend/infracciones-api && exec node dist/main.js) > "$RUNNER_TEMP/qa-api.log" 2>&1 &
+          api=$!
+          (cd frontend/infracciones-web && exec npm run dev -- --host 127.0.0.1 --port 5173 --strictPort) > "$RUNNER_TEMP/qa-web.log" 2>&1 &
+          web=$!
+          trap 'kill "$api" "$web" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/api/health >/dev/null && curl -fsS http://127.0.0.1:5173/ >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = 1
+          cd backend/infracciones-api
+          node scripts/h06-functional-qa.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: h06-functional-evidence
+          path: ${{ runner.temp }}/h06-functional/
+          if-no-files-found: warn
+          retention-days: 14

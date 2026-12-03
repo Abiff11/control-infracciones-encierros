@@ -1,0 +1,249 @@
+// Aceptacion funcional H06: solo runner desechable, sin datos reales.
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import pg from 'pg';
+import * as XLSX from 'xlsx';
+const require = createRequire(import.meta.url);
+const { EXCEL_HEADERS, EXCEL_SHEET_NAME } = require('../dist/modules/importaciones/utils/excel-infracciones-parser.js');
+const { CATALOGO_TERRITORIAL_OFICIAL } = require('../dist/modules/catalogos/constants/catalogo-territorial.constants.js');
+assert.equal(process.env.GITHUB_ACTIONS, 'true');
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.DB_HOST, '127.0.0.1');
+assert.equal(process.env.DB_DATABASE, 'h06_functional_qa');
+assert.equal(process.env.DB_SYNCHRONIZE, 'false');
+assert.equal(process.env.QA_ROLE, 'ADMIN');
+const output = process.env.QA_EVIDENCE;
+assert(output && process.env.ADMIN_PASSWORD && process.env.ADMIN_EMAIL && process.env.QA_PLAYWRIGHT_DIR);
+mkdirSync(output, { recursive: true });
+const { chromium } = createRequire(join(process.env.QA_PLAYWRIGHT_DIR, 'package.json'))('playwright');
+const db = new pg.Client({host: process.env.DB_HOST, port: Number(process.env.DB_PORT), database: process.env.DB_DATABASE, user: process.env.DB_USERNAME, password: process.env.DB_PASSWORD});
+const web = 'http://127.0.0.1:5173';
+const base = 'http://127.0.0.1:3000/api';
+const route = '/importaciones/infracciones';
+const results = [];
+let browser, token, csrf;
+const rows = async (sql, params=[]) => (await db.query(sql, params)).rows;
+const operational = ['infracciones','infractor','vehiculo','retencion_vehiculo','pago_infraccion','liberacion_vehiculo','salida_vehiculo'];
+async function counts(tables = operational) {
+  const result = {};
+  for (const table of tables) result[table] = Number((await rows('SELECT count(*) AS n FROM public.' + '"' + table.replaceAll('"','""') + '"'))[0].n);
+  return result;
+}
+async function check(id, run) {
+  try {
+    const evidence = await run();
+    results.push({id, status:'PASS', evidence});
+    console.log(id, 'PASS');
+    return evidence;
+  } catch (error) {
+    results.push({id, status:'FAIL', error: error.message});
+    console.log(id, 'FAIL', error.message);
+    throw error;
+  }
+}
+async function request(path, method='GET', body, expected=200, omitCsrf=false) {
+  const headers = {authorization:'Bearer '+token};
+  if (!omitCsrf) {
+    headers.cookie = 'cie_csrf_token='+encodeURIComponent(csrf);
+    headers['x-csrf-token'] = csrf;
+  }
+  if (body && !(body instanceof FormData)) {
+    headers['content-type']='application/json';
+    body=JSON.stringify(body);
+  }
+  const response = await fetch(base+path,{method,headers,body});
+  assert.equal(response.status, expected, method+' '+path+' HTTP '+response.status);
+  return response;
+}
+const json = async (...args) => (await request(...args)).json();
+function workbook(name, data) {
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['CONTROL DE INFRACCIONES'],[...EXCEL_HEADERS],...data]),EXCEL_SHEET_NAME);
+  const bytes = XLSX.write(book,{type:'buffer',bookType:'xlsx'});
+  writeFileSync(join(output,name),bytes);
+  return bytes;
+}
+function form(bytes,name,extra={}) {
+  const f = new FormData();
+  for (const [k,v] of Object.entries({anio:'2026',crearCatalogosFaltantes:'false',crearDelegacionesFaltantes:'false',...extra})) f.set(k,String(v));
+  f.set('file',new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),name);
+  return f;
+}
+const tables = async () => (await rows("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name")).map(x=>x.table_name);
+try {
+  await db.connect();
+  await check('A-01 entorno aislado', async()=>{
+    const identity = (await rows('SELECT current_database() AS db,current_user AS usuario'))[0];
+    assert.equal(identity.db,'h06_functional_qa');
+    const list=await tables();
+    assert.equal(list.length,34);
+    const before=await counts(list);
+    assert.equal(before.migrations,36);
+    for(const t of operational) assert.equal(before[t],0,t);
+    assert.equal(before.importacion_infracciones,0);
+    writeFileSync(join(output,'baseline.json'),JSON.stringify(before,null,2));
+    return {identity, tables:list.length, migrations:before.migrations};
+  });
+  await check('QA-01 acceso ADMIN Chromium',async()=>{
+    browser=await chromium.launch({headless:true});
+    const ctx=await browser.newContext({viewport:{width:1440,height:1000}});
+    const page=await ctx.newPage();
+    await page.goto(web);
+    await page.locator('#login-email').fill(process.env.ADMIN_EMAIL);
+    await page.locator('#login-password').fill(process.env.ADMIN_PASSWORD);
+    const response=page.waitForResponse(r=>r.url().endsWith('/api/auth/login')&&r.request().method()==='POST');
+    await page.getByRole('button',{name:'Entrar',exact:true}).click();
+    const login=await response;
+    assert.equal(login.status(),201);
+    const data=await login.json();
+    assert.equal(data.usuario.rol.nombreRol,'ADMIN');
+    token=data.accessToken;
+    csrf=(await ctx.cookies()).find(c=>c.name==='cie_csrf_token')?.value;
+    assert(token&&csrf);
+    await page.locator('.institutional-sidebar').waitFor({state:'visible',timeout:30000});
+    await page.screenshot({path:join(output,'admin.png'),fullPage:true});
+    await request('/infracciones/resumen/estatus');
+    return {login:201,protected:200,role:'ADMIN'};
+  });
+  let regions, delegation;
+  await check('QA-03 catalogo SQL y API exacto',async()=>{
+    const expected=CATALOGO_TERRITORIAL_OFICIAL.flatMap(r=>r.delegaciones.map(d=>r.nombreRegion+' / '+d)).sort();
+    regions=await json('/catalogos/regiones');
+    delegation=await json('/catalogos/delegaciones');
+    assert.equal(regions.length,10);
+    assert.equal(delegation.length,46);
+    assert.deepEqual(delegation.filter(d=>d.activo).map(d=>d.region.nombreRegion+' / '+d.nombreDelegacion).sort(),expected);
+    const sql=await rows('SELECT r.nombre_region AS region,d.nombre_delegacion AS delegacion,d.id_delegacion AS id FROM delegacion d JOIN region r ON r.id_region=d.id_region WHERE d.activo');
+    assert.deepEqual(sql.map(x=>x.region+' / '+x.delegacion).sort(),expected);
+    assert.deepEqual(sql.map(x=>x.id).sort((a,b)=>a-b),delegation.map(x=>x.idDelegacion).sort((a,b)=>a-b));
+    return {regions:regions.length,delegaciones:sql};
+  });
+  const plaza=regions.find(r=>r.nombreRegion==='PLAZA').idRegion;
+  const cuenca=regions.find(r=>r.nombreRegion==='CUENCA').idRegion;
+  const norte=regions.find(r=>r.nombreRegion==='VALLES CENTRALES ZONA NORTE').idRegion;
+  await check('QA-04 filtros de delegacion por region API',async()=>{
+    const a=await json('/catalogos/delegaciones?idRegion='+cuenca);
+    const b=await json('/catalogos/delegaciones?idRegion='+plaza);
+    assert.equal(a.length,7);
+    assert(a.every(d=>d.region.idRegion===cuenca));
+    assert.deepEqual(b.map(d=>d.nombreDelegacion),['CENTRO']);
+    return {cuenca:a.map(d=>d.nombreDelegacion),plaza:b.map(d=>d.nombreDelegacion)};
+  });
+  const motivo=(await rows("SELECT nombre_motivo FROM motivo WHERE nombre_motivo <> '0' ORDER BY id_motivo LIMIT 1"))[0].nombre_motivo;
+  function row(name,folio,override={}) {
+    const r=Array(EXCEL_HEADERS.length).fill(null);
+    Object.assign(r,{0:name,1:folio,2:23,3:11,4:2026,5:'PRUEBA',7:'QA H06',8:'MASCULINO',10:'PARTICULAR',11:'AUTOMOVIL',12:'TSURU',13:'NISSAN',14:2020,15:'BLANCO',16:folio,20:'MUNICIPIO QA',23:'10:00:00',24:motivo,29:'SOLO INFRACCION',...override});
+    return r;
+  }
+  const multi=workbook('multi.xlsx',[row('CENTRO','H06-QA-001'),row('TUXTEPEC','H06-QA-002'),row('EL RETIRO','H06-QA-003')]);
+  let batchId;
+  await check('QA-09 preview multirregional sin escrituras',async()=>{
+    const before=await counts([...operational,'importacion_infracciones']);
+    const preview=await json(route+'/preview','POST',form(multi,'multi.xlsx'),201);
+    assert.equal(preview.totalFilas,3);
+    assert.deepEqual(preview.primeras10Filas.map(x=>[x.regionResuelta,x.delegacionResuelta]),[['PLAZA','CENTRO'],['CUENCA','TUXTEPEC'],['VALLES CENTRALES ZONA NORTE','RETIRO']]);
+    assert.equal(preview.erroresPreliminares.filter(x=>x.tipo==='ERROR').length,0);
+    assert.deepEqual(await counts([...operational,'importacion_infracciones']),before);
+    return {total:preview.totalFilas,territorios:preview.primeras10Filas.map(x=>[x.regionResuelta,x.delegacionResuelta])};
+  });
+  await check('QA-09 confirmar multirregional y persistencia',async()=>{
+    const {importacion:b}=await json(route+'/confirmar','POST',form(multi,'multi.xlsx',{modoDuplicados:'ERROR'}),201);
+    assert.equal(b.totalFilas,3);
+    assert.equal(b.filasImportadas,3);
+    assert.equal(b.filasConError,0);
+    assert.equal(b.filasOmitidas,0);
+    assert.equal(b.estado,'IMPORTADA');
+    assert.equal(b.region,null);
+    assert.equal(b.distribucionTerritorial.length,3);
+    assert.equal(b.distribucionTerritorial.reduce((sum,x)=>sum+x.filasImportadas,0),3);
+    batchId=b.idImportacionInfracciones;
+    const actual=await rows('SELECT i.folio_infraccion AS folio,r.nombre_region AS region,d.nombre_delegacion AS delegacion FROM infracciones i JOIN delegacion d ON d.id_delegacion=i.id_delegacion JOIN region r ON r.id_region=d.id_region ORDER BY folio');
+    assert.deepEqual(actual,[{folio:'H06-QA-001',region:'PLAZA',delegacion:'CENTRO'},{folio:'H06-QA-002',region:'CUENCA',delegacion:'TUXTEPEC'},{folio:'H06-QA-003',region:'VALLES CENTRALES ZONA NORTE',delegacion:'RETIRO'}]);
+    return {batchId,distribucion:b.distribucionTerritorial,actual};
+  });
+  await check('QA-09 historial por region y delegacion',async()=>{
+    for(const id of [plaza,cuenca,norte]) {
+      const list=await json(route+'?idRegion='+id);
+      assert(list.some(x=>x.idImportacionInfracciones===batchId));
+    }
+    const d=delegation.find(x=>x.nombreDelegacion==='CENTRO');
+    const list=await json(route+'?idRegion='+plaza+'&idDelegacion='+d.idDelegacion);
+    assert(list.some(x=>x.idImportacionInfracciones===batchId));
+    const wrong=await json(route+'?idRegion='+cuenca+'&idDelegacion='+d.idDelegacion);
+    assert(!wrong.some(x=>x.idImportacionInfracciones===batchId));
+    await request(route+'/'+batchId+'/resumen');
+    await request(route+'/'+batchId+'/lista-errores');
+    return {batchId,regions:3,wrongAssociationExcluded:true};
+  });
+  await check('QA-09 omitir duplicados sin escrituras operativas',async()=>{
+    const before=await counts();
+    const {importacion:b}=await json(route+'/confirmar','POST',form(multi,'multi.xlsx',{modoDuplicados:'OMITIR'}),201);
+    assert.equal(b.filasOmitidas,3);
+    assert.equal(b.filasImportadas,0);
+    assert.deepEqual(await counts(),before);
+    return {id:b.idImportacionInfracciones,omitidas:b.filasOmitidas};
+  });
+  await check('QA-09 errores de fila y asociacion regional',async()=>{
+    const bad=workbook('invalid.xlsx',[row('CENTRO','H06-QA-004'),row('TUXTEPEC','H06-QA-005',{13:'MARCA QA INEXISTENTE'}),row('TUXTEPEC',null),row('TUXTEPEC','H06-QA-002')]);
+    const before=await counts();
+    const {importacion:b,errores}=await json(route+'/confirmar','POST',form(bad,'invalid.xlsx',{modoDuplicados:'ERROR',idRegion:cuenca}),201);
+    assert.equal(b.filasImportadas,0);
+    assert.equal(b.filasConError,4);
+    assert.equal(b.estado,'FALLIDA');
+    assert(errores.length>=4);
+    assert.deepEqual(await counts(),before);
+    return {id:b.idImportacionInfracciones,errores:b.filasConError};
+  });
+  await check('QA-09 importacion valida de una region',async()=>{
+    const single=workbook('single.xlsx',[row('TUXTEPEC','H06-QA-006')]);
+    const {importacion:b}=await json(route+'/confirmar','POST',form(single,'single.xlsx',{modoDuplicados:'ERROR',idRegion:cuenca}),201);
+    assert.equal(b.filasImportadas,1);
+    assert.equal(b.filasConError,0);
+    assert.equal(b.distribucionTerritorial[0].idRegion,cuenca);
+    return {id:b.idImportacionInfracciones,importadas:b.filasImportadas};
+  });
+  await check('QA-09 archivo invalido y CSRF',async()=>{
+    const before=await counts([...operational,'importacion_infracciones']);
+    await request(route+'/preview','POST',form(Buffer.from('not an excel'),'invalid-format.xlsx'),400);
+    await request(route+'/preview','POST',form(multi,'multi.xlsx'),403,true);
+    assert.deepEqual(await counts([...operational,'importacion_infracciones']),before);
+    return {invalid:400,csrf:403};
+  });
+  await check('QA-06 y QA-08 filtros y contenido XLSX',async()=>{
+    await request('/infracciones?fechaInicio=2026-12-01&fechaFin=2026-11-01','GET',undefined,400);
+    const result=await request('/infracciones/reportes/excel','POST',{idRegion:cuenca,campos:['folioInfraccion','nombreRegion','nombreDelegacion']});
+    const bytes=Buffer.from(await result.arrayBuffer());
+    writeFileSync(join(output,'export-cuenca.xlsx'),bytes);
+    const book=XLSX.read(bytes,{type:'buffer'});
+    const data=XLSX.utils.sheet_to_json(book.Sheets.Infracciones,{header:1});
+    assert.deepEqual(data[0],['Folio infraccion','Region','Delegacion']);
+    assert.deepEqual(data.slice(1).sort((a,b)=>a[0].localeCompare(b[0])),[['H06-QA-002','CUENCA','TUXTEPEC'],['H06-QA-006','CUENCA','TUXTEPEC']]);
+    return {filas:data.length-1,datos:data};
+  });
+  await check('QA-02 y QA-12 conciliacion final',async()=>{
+    const final=await counts(await tables());
+    assert.equal(final.infracciones,4);
+    assert.equal(final.infractor,4);
+    assert.equal(final.vehiculo,4);
+    assert.equal(final.importacion_infracciones,4);
+    assert.equal(final.retencion_vehiculo,0);
+    assert.equal(final.pago_infraccion,0);
+    assert.equal(final.liberacion_vehiculo,0);
+    assert.equal(final.salida_vehiculo,0);
+    assert.equal(final.migrations,36);
+    const dash=await json('/dashboard/resumen');
+    assert.equal(dash.resumen.totalInfracciones,4);
+    assert.equal(dash.resumen.totalSinRetencion,4);
+    assert.equal(dash.resumen.totalVehiculosRetenidos,0);
+    assert.equal(dash.ingresos.totalIngresos,0);
+    writeFileSync(join(output,'final.json'),JSON.stringify(final,null,2));
+    return {counts:final,dashboard:dash.resumen};
+  });
+} finally {
+  writeFileSync(join(output,'results.json'),JSON.stringify(results,null,2));
+  await browser?.close();
+  await db.end().catch(()=>{});
+}
+console.log('H06_FUNCTIONAL_PASS',results.length);
