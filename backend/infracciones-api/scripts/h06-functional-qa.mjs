@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
-import * as XLSX from 'xlsx';
+import XLSX from 'xlsx';
 const require = createRequire(import.meta.url);
 const { EXCEL_HEADERS, EXCEL_SHEET_NAME } = require('../dist/modules/importaciones/utils/excel-infracciones-parser.js');
 const { CATALOGO_TERRITORIAL_OFICIAL } = require('../dist/modules/catalogos/constants/catalogo-territorial.constants.js');
@@ -23,7 +23,7 @@ const web = 'http://127.0.0.1:5173';
 const base = 'http://127.0.0.1:3000/api';
 const route = '/importaciones/infracciones';
 const results = [];
-let browser, token, csrf;
+let browser, context, page, token, csrf;
 const rows = async (sql, params=[]) => (await db.query(sql, params)).rows;
 const operational = ['infracciones','infractor','vehiculo','retencion_vehiculo','pago_infraccion','liberacion_vehiculo','salida_vehiculo'];
 async function counts(tables = operational) {
@@ -88,8 +88,8 @@ try {
   });
   await check('QA-01 acceso ADMIN Chromium',async()=>{
     browser=await chromium.launch({headless:true});
-    const ctx=await browser.newContext({viewport:{width:1440,height:1000}});
-    const page=await ctx.newPage();
+    context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});
+    page=await context.newPage();
     await page.goto(web);
     await page.locator('#login-email').fill(process.env.ADMIN_EMAIL);
     await page.locator('#login-password').fill(process.env.ADMIN_PASSWORD);
@@ -100,13 +100,31 @@ try {
     const data=await login.json();
     assert.equal(data.usuario.rol.nombreRol,'ADMIN');
     token=data.accessToken;
-    csrf=(await ctx.cookies()).find(c=>c.name==='cie_csrf_token')?.value;
+    csrf=(await context.cookies()).find(c=>c.name==='cie_csrf_token')?.value;
     assert(token&&csrf);
     await page.locator('.institutional-sidebar').waitFor({state:'visible',timeout:30000});
     await page.screenshot({path:join(output,'admin.png'),fullPage:true});
     await request('/infracciones/resumen/estatus');
     return {login:201,protected:200,role:'ADMIN'};
   });
+  await check('QA-01 recuperacion de sesion en Chromium',async()=>{
+    const refreshed=page.waitForResponse(r=>r.url().endsWith('/api/auth/refresh')&&r.request().method()==='POST');
+    await page.reload();
+    const response=await refreshed;
+    assert.equal(response.status(),201);
+    const payload=await response.json();
+    assert.equal(payload.usuario.rol.nombreRol,'ADMIN');
+    token=payload.accessToken;
+    csrf=(await context.cookies()).find(c=>c.name==='cie_csrf_token')?.value;
+    assert(token&&csrf);
+    await page.locator('.institutional-sidebar').waitFor({state:'visible'});
+    await request('/infracciones/resumen/estatus');
+    return {refresh:201,protected:200};
+  });
+  async function navigate(label) {
+    await page.locator('.institutional-sidebar').hover({position:{x:20,y:20}});
+    await page.getByRole('navigation',{name:'Menu principal'}).getByRole('button',{name:label,exact:true}).click();
+  }
   let regions, delegation;
   await check('QA-03 catalogo SQL y API exacto',async()=>{
     const expected=CATALOGO_TERRITORIAL_OFICIAL.flatMap(r=>r.delegaciones.map(d=>r.nombreRegion+' / '+d)).sort();
@@ -130,6 +148,22 @@ try {
     assert(a.every(d=>d.region.idRegion===cuenca));
     assert.deepEqual(b.map(d=>d.nombreDelegacion),['CENTRO']);
     return {cuenca:a.map(d=>d.nombreDelegacion),plaza:b.map(d=>d.nombreDelegacion)};
+  });
+  await check('QA-04 selector dependiente en Chromium',async()=>{
+    await navigate('Nueva infraccion');
+    const region=page.locator('#infraccion-region');
+    const deleg=page.locator('#infraccion-delegacion');
+    await region.waitFor();
+    assert(await deleg.isDisabled());
+    await region.selectOption(String(cuenca));
+    assert.deepEqual((await deleg.locator('option').allTextContents()).slice(1).sort(),delegation.filter(d=>d.region.idRegion===cuenca).map(d=>d.nombreDelegacion).sort());
+    await deleg.selectOption({label:'TUXTEPEC'});
+    assert.notEqual(await deleg.inputValue(),'');
+    await region.selectOption(String(plaza));
+    assert.equal(await deleg.inputValue(),'');
+    assert.deepEqual((await deleg.locator('option').allTextContents()).slice(1),['CENTRO']);
+    await page.screenshot({path:join(output,'selector-territorial.png'),fullPage:true});
+    return {cuenca:7,plaza:1,cleared:true};
   });
   const motivo=(await rows("SELECT nombre_motivo FROM motivo WHERE nombre_motivo <> '0' ORDER BY id_motivo LIMIT 1"))[0].nombre_motivo;
   function row(name,folio,override={}) {
@@ -198,11 +232,36 @@ try {
   });
   await check('QA-09 importacion valida de una region',async()=>{
     const single=workbook('single.xlsx',[row('TUXTEPEC','H06-QA-006')]);
-    const {importacion:b}=await json(route+'/confirmar','POST',form(single,'single.xlsx',{modoDuplicados:'ERROR',idRegion:cuenca}),201);
+    assert(single.length>0);
+    await navigate('Importaciones');
+    await page.locator('#importacion-anio').fill('2026');
+    await page.locator('#importacion-region').selectOption(String(cuenca));
+    await page.locator('#importacion-modo').selectOption('ERROR');
+    await page.getByRole('checkbox',{name:/Crear catálogos faltantes/}).uncheck();
+    const confirm=page.getByRole('button',{name:'Confirmar importación',exact:true});
+    assert(await confirm.isDisabled());
+    await page.locator('#importacion-file').setInputFiles(join(output,'single.xlsx'));
+    const before=await counts([...operational,'importacion_infracciones']);
+    const preview=page.waitForResponse(r=>r.url().endsWith('/api/importaciones/infracciones/preview')&&r.request().method()==='POST');
+    await page.getByRole('button',{name:'Previsualizar',exact:true}).click();
+    const previewResponse=await preview;
+    assert.equal(previewResponse.status(),201);
+    assert.equal((await previewResponse.json()).totalFilas,1);
+    await page.getByRole('cell',{name:'CUENCA — TUXTEPEC',exact:true}).waitFor();
+    assert.deepEqual(await counts([...operational,'importacion_infracciones']),before);
+    await page.screenshot({path:join(output,'import-preview.png'),fullPage:true});
+    const confirmed=page.waitForResponse(r=>r.url().endsWith('/api/importaciones/infracciones/confirmar')&&r.request().method()==='POST');
+    await confirm.click();
+    const response=await confirmed;
+    assert.equal(response.status(),201);
+    const {importacion:b}=await response.json();
     assert.equal(b.filasImportadas,1);
     assert.equal(b.filasConError,0);
     assert.equal(b.distribucionTerritorial[0].idRegion,cuenca);
-    return {id:b.idImportacionInfracciones,importadas:b.filasImportadas};
+    await page.getByRole('heading',{name:'single.xlsx',exact:true}).waitFor();
+    await page.screenshot({path:join(output,'import-confirmed.png'),fullPage:true});
+    return {id:b.idImportacionInfracciones,importadas:b.filasImportadas,channel:'Chromium'};
+
   });
   await check('QA-09 archivo invalido y CSRF',async()=>{
     const before=await counts([...operational,'importacion_infracciones']);
@@ -222,6 +281,28 @@ try {
     assert.deepEqual(data.slice(1).sort((a,b)=>a[0].localeCompare(b[0])),[['H06-QA-002','CUENCA','TUXTEPEC'],['H06-QA-006','CUENCA','TUXTEPEC']]);
     return {filas:data.length-1,datos:data};
   });
+  await check('QA-07 y QA-08 descarga Excel seleccionada desde navegador',async()=>{
+    await navigate('Reportes de infracciones');
+    await page.getByRole('checkbox',{name:'Seleccionar H06-QA-006',exact:true}).check();
+    await page.getByRole('button',{name:'Generar reporte',exact:true}).click();
+    const modal=page.locator('.report-modal-shell');
+    await modal.getByRole('button',{name:/^Seleccionadas/}).click();
+    await modal.getByRole('tab',{name:'Vista previa',exact:true}).click();
+    await modal.getByText('H06-QA-006',{exact:true}).waitFor();
+    await page.screenshot({path:join(output,'reporte-preview.png'),fullPage:true});
+    const pending=page.waitForEvent('download');
+    await modal.getByRole('button',{name:'Exportar Excel',exact:true}).click();
+    const download=await pending;
+    const filename=join(output,'export-seleccion.xlsx');
+    await download.saveAs(filename);
+    const book=XLSX.readFile(filename);
+    const data=XLSX.utils.sheet_to_json(book.Sheets.Infracciones,{header:1});
+    assert.equal(data.length,2);
+    const folio=data[0].indexOf('Folio infraccion');
+    assert(folio>=0);
+    assert.equal(data[1][folio],'H06-QA-006');
+    return {rows:1,folio:'H06-QA-006'};
+  });
   await check('QA-02 y QA-12 conciliacion final',async()=>{
     const final=await counts(await tables());
     assert.equal(final.infracciones,4);
@@ -240,6 +321,16 @@ try {
     assert.equal(dash.ingresos.totalIngresos,0);
     writeFileSync(join(output,'final.json'),JSON.stringify(final,null,2));
     return {counts:final,dashboard:dash.resumen};
+  });
+  await check('QA-01 cierre visual e invalidacion de sesion',async()=>{
+    const modal=page.locator('.report-modal-shell');
+    const cancel=modal.getByRole('button',{name:'Cancelar',exact:true});
+    if(await cancel.isVisible()) await cancel.click();
+    await page.locator('.institutional-sidebar').hover({position:{x:20,y:20}});
+    await page.getByRole('button',{name:'Cerrar sesión',exact:true}).click();
+    await page.locator('#login-email').waitFor({state:'visible'});
+    await request('/infracciones/resumen/estatus','GET',undefined,401);
+    return {logout:true,revoked:401};
   });
 } finally {
   writeFileSync(join(output,'results.json'),JSON.stringify(results,null,2));
