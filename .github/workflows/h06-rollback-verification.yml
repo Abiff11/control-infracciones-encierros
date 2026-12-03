@@ -1,0 +1,33 @@
+name: H06 - Verificacion de rollback Docker
+on:
+  push:
+    branches: [fix/h06-preservacion-historica-produccion]
+    paths:
+      - 'docker-compose.service.yml'
+      - 'scripts/rollback.sh'
+      - 'scripts/test-h06-rollback.sh'
+      - '.github/workflows/h06-rollback-verification.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docker-compose.service.yml'
+      - 'scripts/rollback.sh'
+      - 'scripts/test-h06-rollback.sh'
+      - '.github/workflows/h06-rollback-verification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validar sintaxis Bash
+        run: |
+          bash -n scripts/rollback.sh
+          bash -n scripts/test-h06-rollback.sh
+      - name: Ensayar rollback de imagenes en Docker desechable
+        run: bash scripts/test-h06-rollback.sh

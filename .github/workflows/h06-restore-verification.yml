@@ -1,0 +1,86 @@
+name: H06 - Ensayo de respaldo y restauracion
+on:
+  push:
+    branches: [fix/h06-preservacion-historica-produccion]
+    paths:
+      - 'scripts/h06-db-fingerprint.sh'
+      - 'scripts/h06-restore-check.sh'
+      - '.github/workflows/h06-restore-verification.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/h06-db-fingerprint.sh'
+      - 'scripts/h06-restore-check.sh'
+      - '.github/workflows/h06-restore-verification.yml'
+permissions:
+  contents: read
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Sintaxis
+        run: bash -n scripts/h06-db-fingerprint.sh && bash -n scripts/h06-restore-check.sh
+      - name: Ensayar con respaldo sintetico, sin red ni datos reales
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$GITHUB_ACTIONS" == true && "$RUNNER_OS" == Linux ]]
+          umask 077
+          tmp="$(mktemp -d)"
+          source_id=''
+          cleanup() {
+            if [[ -n "$source_id" ]]; then docker rm -fv "$source_id" >/dev/null; fi
+            rm -rf "$tmp"
+          }
+          trap cleanup EXIT
+          docker pull postgres:16-alpine
+          export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          source_id="$(docker run -d --network none --env POSTGRES_PASSWORD --env POSTGRES_DB=h06_fixture postgres:16-alpine)"
+          unset POSTGRES_PASSWORD
+          for ((i=0;i<90;i++)); do
+            if docker exec "$source_id" pg_isready -q -h 127.0.0.1 -U postgres -d h06_fixture; then break; fi
+            sleep 1
+          done
+          docker exec -i "$source_id" psql -Xq -v ON_ERROR_STOP=1 -U postgres -d h06_fixture <<'SQL'
+          CREATE TABLE region (id_region serial PRIMARY KEY, nombre text NOT NULL UNIQUE);
+          CREATE TABLE delegacion (id_delegacion serial PRIMARY KEY, id_region integer NOT NULL REFERENCES region, nombre text NOT NULL, UNIQUE(id_region,nombre));
+          CREATE TABLE infracciones (id_infraccion serial PRIMARY KEY, id_delegacion integer NOT NULL REFERENCES delegacion, folio text UNIQUE NOT NULL, fecha timestamptz NOT NULL, monto numeric(12,2) CHECK(monto>=0), datos jsonb);
+          CREATE TABLE importacion_infracciones (id serial PRIMARY KEY, id_delegacion integer REFERENCES delegacion, total integer NOT NULL);
+          INSERT INTO region(nombre) VALUES ('CENTRO');
+          INSERT INTO delegacion(id_region,nombre) VALUES (1,'CENTRO'),(1,'EL RETIRO');
+          INSERT INTO infracciones(id_delegacion,folio,fecha,monto,datos)
+            SELECT CASE WHEN n<=29334 THEN 1 ELSE 2 END,'QA-'||n,'2026-11-23T10:00:00-06',n/100.0,jsonb_build_object('sintetico',true,'n',n) FROM generate_series(1,29409) n;
+          INSERT INTO importacion_infracciones(id_delegacion,total) VALUES (1,100),(1,200),(NULL,300),(NULL,400);
+          SELECT setval('infracciones_id_infraccion_seq',40000,true);
+          SQL
+          H06_FINGERPRINT_CONFIRMED=yes bash scripts/h06-db-fingerprint.sh "$source_id" h06_fixture postgres > "$tmp/source.manifest"
+          docker exec "$source_id" pg_dump -Fc -U postgres -d h06_fixture > "$tmp/fixture.dump"
+          checksum="$(sha256sum < "$tmp/fixture.dump" | cut -d' ' -f1)"
+          before="$(docker ps -aq --filter label=h06.purpose=restore-validation | sort)"
+          export H06_RESTORE_CONFIRMED=yes
+          bash scripts/h06-restore-check.sh "$tmp/fixture.dump" "$checksum" "$tmp/valid" "$tmp/source.manifest"
+          grep -q '^TABLE|infracciones|29409|' "$tmp/valid/restored.manifest"
+          grep -q '^TABLE|importacion_infracciones|4|' "$tmp/valid/restored.manifest"
+          grep -q '^SEQUENCE|infracciones_id_infraccion_seq|40000|true$' "$tmp/valid/restored.manifest"
+          if bash scripts/h06-restore-check.sh "$tmp/fixture.dump" "$(printf '%064d' 0)" "$tmp/wrong-sha"; then exit 1; fi
+          test ! -e "$tmp/wrong-sha"
+          sed 's/TABLE|infracciones|29409|/TABLE|infracciones|29408|/' "$tmp/source.manifest" > "$tmp/wrong.manifest"
+          if bash scripts/h06-restore-check.sh "$tmp/fixture.dump" "$checksum" "$tmp/wrong-data" "$tmp/wrong.manifest"; then exit 1; fi
+          printf 'archivo invalido' > "$tmp/invalid.dump"
+          invalid_sha="$(sha256sum < "$tmp/invalid.dump" | cut -d' ' -f1)"
+          if bash scripts/h06-restore-check.sh "$tmp/invalid.dump" "$invalid_sha" "$tmp/invalid"; then exit 1; fi
+          [[ "$(docker ps -aq --filter label=h06.purpose=restore-validation | sort)" == "$before" ]]
+          H06_FINGERPRINT_CONFIRMED=yes bash scripts/h06-db-fingerprint.sh "$source_id" h06_fixture postgres > "$tmp/source-after.manifest"
+          cmp "$tmp/source.manifest" "$tmp/source-after.manifest"
+          mkdir -p "$RUNNER_TEMP/h06-restore-evidence"
+          cp "$tmp/source.manifest" "$tmp/valid/restored.manifest" "$tmp/valid/backup.sha256" "$RUNNER_TEMP/h06-restore-evidence/"
+          echo 'H06_BACKUP_RESTORE_PASS: 29409 filas sinteticas, 4 lotes, secuencias, 3 rechazos, origen intacto'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: h06-restore-synthetic-evidence
+          path: ${{ runner.temp }}/h06-restore-evidence/
+          retention-days: 14

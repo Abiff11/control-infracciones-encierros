@@ -89,3 +89,17 @@ Ejecutar migraciones antes de `seed:initial`. El seed valida el conjunto oficial
 - Antes de arrancar: verificar historial de migraciones, 46 pares oficiales activos, registros historicos conservados, bitacora territorial, ausencia de referencias huerfanas y equivalencia de conteos y huellas operativas. Para comparar importaciones legadas excluir solo distribucion_territorial, que debe ser nula; conservar todos sus campos originales.
 - Validar arranque, autenticacion, permisos, capturas, importaciones, reportes, pagos, liberaciones, salidas y disponibilidad Excel sobre el entorno de ensayo. En produccion mantener acceso restringido durante el healthcheck y validaciones sin insertar datos de prueba, y reabrir solo con autorizacion explicita.
 - Si hay un fallo, mantener servicios y acceso suspendidos, registrar el estado real y decidir recuperacion bajo autorizacion independiente. No forzar down ni restaurar sobre escrituras posteriores; el rollback de imagen no revierte el esquema ni garantiza compatibilidad.
+
+## Compatibilidad H-06 — legado CENTRO
+
+- El diagnóstico de producción del 2 de diciembre de 2026 encontró una región histórica CENTRO y dos delegaciones: CENTRO (29,334 expedientes) y EL RETIRO (75). Cuatro lotes legados: dos con delegación CENTRO y dos sin delegación predeterminada. Son conteos del diagnóstico, no límites operativos ni IDs a codificar.
+- Para este par histórico exacto CENTRO / EL RETIRO, la migración 2020000000000 conserva nombre, región, ID y referencias; crea RETIRO oficial por separado. La delegación histórica CENTRO se conserva igualmente. Ambas quedan inactivas para nuevas asignaciones. El caso PLAZA / EL RETIRO mantiene la regla previamente validada. Otras asociaciones incompatibles siguen bloqueadas.
+- El ensayo de CI usa datos exclusivamente sintéticos, con 29,409 expedientes y cuatro lotes, comprueba 11 regiones físicas, 48 delegaciones físicas, 46 oficiales activas y dos históricas inactivas, igualdad de filas operativas, idempotencia y reversión. No sustituye el ensayo sobre una copia protegida del estado real. No repetir la migración en bases que ya la registraron como aplicada.
+- No ejecutar migraciones, seeds, reclasificaciones ni despliegue productivo sin autorización específica y conciliación de respaldo restaurado.
+
+### Rollback de imágenes H-06
+
+- El Compose de servicio admite BACKEND_IMAGE y FRONTEND_IMAGE con los valores :local anteriores como defaults. Preservar etiquetas únicas e IDs SHA-256 antes de construir; no reutilizar las etiquetas de rollback.
+- No arrancar imágenes anteriores sobre un esquema incompatible. Con acceso suspendido y servicios de infracciones detenidos, verificar el esquema y obtener autorización independiente de recuperación. El script no suspende el acceso, no revierte datos ni decide compatibilidad.
+- Para ejecutar scripts/rollback.sh se requieren ROLLBACK_CONFIRMED=yes, ROLLBACK_SCHEMA_COMPATIBLE=yes, ROLLBACK_BACKEND_IMAGE, ROLLBACK_FRONTEND_IMAGE, ROLLBACK_BACKEND_IMAGE_ID y ROLLBACK_FRONTEND_IMAGE_ID. Verifica las imágenes locales y la configuración efectiva antes de arrancar, usa --no-build --pull never, espera salud y coteja IDs de los contenedores. No publicar secretos del Compose.
+- El ensayo CI usa imágenes sintéticas, una red desechable y ningún PostgreSQL. El script no se ejecutará en producción hasta autorización específica. Si falla, mantener acceso suspendido; no forzar restauración de base ni migraciones down.

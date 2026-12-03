@@ -195,6 +195,13 @@ export class RegularizeTerritorialCatalog2020000000000
         // Los CENTRO sinteticos no se fusionan ni se reasignan a PLAZA.
         if (destino === 'CENTRO' && region !== 'PLAZA') continue;
 
+        // H-06: el legado productivo CENTRO / EL RETIRO conserva nombre,
+        // region, ID y referencias; RETIRO oficial se crea por separado.
+        // No ampliar esta excepcion a otras asociaciones incompatibles.
+        if (region === 'CENTRO' && row.nombre_delegacion === 'EL RETIRO') {
+          continue;
+        }
+
         const trasladoRetiro =
           clave === 'EL RETIRO' && region === 'PLAZA' && destino === 'RETIRO';
         requireCondition(
