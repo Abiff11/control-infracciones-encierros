@@ -86,7 +86,7 @@ export class UsuariosService {
     return this.toResponseDto(usuario);
   }
 
-  async create(dto: CreateUsuarioDto): Promise<UsuarioResponseDto> {
+  async create(dto: CreateUsuarioDto, currentUserId: number): Promise<UsuarioResponseDto> {
     const nombreUsuario = this.normalizeText(dto.nombreUsuario);
     const email = this.normalizeEmail(dto.email);
     const rol = await this.findRolOrFail(dto.idRol);
@@ -102,22 +102,25 @@ export class UsuariosService {
       rol,
     });
 
-    const saved = await this.usuariosRepository.save(usuario);
-    await this.auditoriaService.registrar({
-      accion: 'CREAR_USUARIO',
-      entidad: 'usuarios',
-      entidadId: saved.idUsuario,
-      antesJson: null,
-      despuesJson: sanitizeAuditPayload(
-        this.toResponseDto(await this.findByIdOrFail(saved.idUsuario)),
-      ),
+    return this.usuariosRepository.manager.transaction(async (manager) => {
+      const saved = await manager.withRepository(this.usuariosRepository).save(usuario);
+      const response = this.toResponseDto(saved);
+      await this.auditoriaService.registrar({
+        idUsuario: currentUserId,
+        accion: 'CREAR_USUARIO',
+        entidad: 'usuarios',
+        entidadId: saved.idUsuario,
+        antesJson: null,
+        despuesJson: sanitizeAuditPayload(response),
+      }, manager);
+      return response;
     });
-    return this.findOne(saved.idUsuario);
   }
 
   async update(
     idUsuario: number,
     dto: UpdateUsuarioDto,
+    currentUserId: number,
   ): Promise<UsuarioResponseDto> {
     const usuario = await this.findByIdOrFail(idUsuario);
 
@@ -166,27 +169,29 @@ export class UsuariosService {
       this.invalidateSession(usuario);
     }
 
-    const saved = await this.usuariosRepository.save(usuario);
-    await this.auditoriaService.registrar({
-      accion: 'EDITAR_USUARIO',
-      entidad: 'usuarios',
-      entidadId: saved.idUsuario,
-      antesJson: before,
-      despuesJson: sanitizeAuditPayload(
-        this.toResponseDto(await this.findByIdOrFail(saved.idUsuario)),
-      ),
+    return this.usuariosRepository.manager.transaction(async (manager) => {
+      const saved = await manager.withRepository(this.usuariosRepository).save(usuario);
+      const response = this.toResponseDto(saved);
+      await this.auditoriaService.registrar({
+        idUsuario: currentUserId,
+        accion: 'EDITAR_USUARIO',
+        entidad: 'usuarios',
+        entidadId: saved.idUsuario,
+        antesJson: before,
+        despuesJson: sanitizeAuditPayload(response),
+      }, manager);
+      return response;
     });
-    return this.findOne(saved.idUsuario);
   }
 
   async deactivate(
     idUsuario: number,
-    currentUserId?: number,
+    currentUserId: number,
   ): Promise<UsuarioResponseDto> {
     const usuario = await this.findByIdOrFail(idUsuario);
     const before = sanitizeAuditPayload(this.toResponseDto(usuario));
 
-    if (currentUserId !== undefined && currentUserId === usuario.idUsuario) {
+    if (currentUserId === usuario.idUsuario) {
       throw new ForbiddenException('No puedes desactivar tu propio usuario.');
     }
 
@@ -198,17 +203,19 @@ export class UsuariosService {
 
     usuario.activo = false;
     this.invalidateSession(usuario);
-    const saved = await this.usuariosRepository.save(usuario);
-    await this.auditoriaService.registrar({
-      accion: 'DESACTIVAR_USUARIO',
-      entidad: 'usuarios',
-      entidadId: saved.idUsuario,
-      antesJson: before,
-      despuesJson: sanitizeAuditPayload(
-        this.toResponseDto(await this.findByIdOrFail(saved.idUsuario)),
-      ),
+    return this.usuariosRepository.manager.transaction(async (manager) => {
+      const saved = await manager.withRepository(this.usuariosRepository).save(usuario);
+      const response = this.toResponseDto(saved);
+      await this.auditoriaService.registrar({
+        idUsuario: currentUserId,
+        accion: 'DESACTIVAR_USUARIO',
+        entidad: 'usuarios',
+        entidadId: saved.idUsuario,
+        antesJson: before,
+        despuesJson: sanitizeAuditPayload(response),
+      }, manager);
+      return response;
     });
-    return this.findOne(saved.idUsuario);
   }
 
   private async findByIdOrFail(idUsuario: number): Promise<Usuario> {

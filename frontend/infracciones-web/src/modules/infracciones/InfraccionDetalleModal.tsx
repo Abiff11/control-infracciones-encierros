@@ -8,6 +8,7 @@ import { getEstadoVisualDetalle } from './estado-visual-infraccion';
 import { Timeline } from '../../components/ui/Timeline';
 import {
   formatCurrencyMxn,
+  formatAuditDateTime,
   formatDate,
   formatDateTime,
   formatEmptyValue,
@@ -25,6 +26,23 @@ interface InfraccionDetalleModalProps {
   data: InfraccionDetalleResponse | null;
   onClose: () => void;
 }
+
+const etiquetasMovimiento: Readonly<Record<string, string>> = Object.freeze({
+  INFRACCION_CAPTURADA: 'Captura de infracción',
+  INFRACCION_IMPORTADA: 'Infracción importada',
+  INGRESO_ENCIERRO_REGISTRADO: 'Ingreso a encierro',
+  PAGO_REGISTRADO: 'Pago registrado',
+  NO_APLICA_PAGO: 'Solventación sin pago',
+  LIBERACION_GENERADA: 'Liberación generada',
+  VEHICULO_ENTREGADO: 'Salida vehicular',
+  OBSERVACION_EXPEDIENTE_CORREGIDA: 'Observación corregida',
+  OBSERVACION_EXPEDIENTE_RECHAZADA: 'Observación rechazada',
+  INFRACCION_EDITADA_ADMIN: 'Expediente editado por administración',
+  OPERACION_PAGO_ELIMINADA_ADMIN: 'Pago retirado por administración',
+  OPERACION_LIBERACION_ELIMINADA_ADMIN: 'Liberación retirada por administración',
+  OPERACION_SALIDA_ELIMINADA_ADMIN: 'Salida retirada por administración',
+  OPERACION_RETENCION_ELIMINADA_ADMIN: 'Ingreso retirado por administración',
+});
 
 type DetailTab =
   | 'resumen'
@@ -570,25 +588,35 @@ export function InfraccionDetalleModal({
           ) : null}
 
           {safeActiveTab === 'movimientos' ? (
-            <DetailSection title="Movimientos" description="Linea de tiempo del expediente.">
+            <DetailSection title="Movimientos" description="Historial del expediente. Las horas se muestran en horario de Oaxaca.">
               <Timeline
-                items={data.movimientos.map((movimiento, index) => ({
-                  id: `${movimiento.fechaMovimiento}-${index}`,
-                  title: formatDateTime(movimiento.fechaMovimiento),
-                  meta: <StatusBadge value={movimiento.estatus} compact />,
-                  description: (
-                    <DetailFieldGrid
-                      columns={3}
-                      items={[
-                        { label: 'Accion', value: formatEmptyValue(movimiento.accion) },
-                        { label: 'Usuario', value: formatEmptyValue(movimiento.usuario) },
-                        {
-                          label: 'Observaciones',
-                          value: formatEmptyValue(movimiento.observaciones),
-                        },
-                      ]}
-                    />
-                  ),
+                items={[...data.movimientos]
+                  .sort((a, b) => Date.parse(a.fechaRegistro ?? a.fechaMovimiento) -
+                    Date.parse(b.fechaRegistro ?? b.fechaMovimiento) ||
+                    a.idInfraccionMovimiento - b.idInfraccionMovimiento)
+                  .map((movimiento) => ({
+                    id: String(movimiento.idInfraccionMovimiento),
+                    title: movimiento.fechaRegistro
+                      ? 'Registro: ' + formatAuditDateTime(movimiento.fechaRegistro)
+                      : 'Operación: ' + formatAuditDateTime(movimiento.fechaMovimiento),
+                    meta: <StatusBadge value={movimiento.estatus} compact />,
+                    description: (
+                      <DetailFieldGrid
+                        columns={3}
+                        items={[
+                          { label: 'Acción', value: Object.hasOwn(etiquetasMovimiento, movimiento.accion)
+                            ? etiquetasMovimiento[movimiento.accion] : formatEmptyValue(movimiento.accion) },
+                          { label: 'Usuario', value: formatEmptyValue(movimiento.usuario) },
+                          movimiento.fechaRegistro
+                            ? { label: 'Fecha de la operación', value: formatAuditDateTime(movimiento.fechaMovimiento) }
+                            : { label: 'Hora de registro', value: 'No consta para este movimiento histórico' },
+                          {
+                            label: 'Observaciones',
+                            value: formatEmptyValue(movimiento.observaciones),
+                          },
+                        ]}
+                      />
+                    ),
                 }))}
               />
             </DetailSection>

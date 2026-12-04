@@ -25,6 +25,7 @@ import { Motivo } from '../motivos/entities/motivo.entity';
 import { PreviewInfraccionesExcelDto } from './dto/preview-infracciones-excel.dto';
 import { ConfirmarInfraccionesExcelDto } from './dto/confirmar-infracciones-excel.dto';
 import { EXCEL_HEADERS, EXCEL_SHEET_NAME } from './utils/excel-infracciones-parser';
+import { RowIssueType } from './utils/infracciones-excel-mapper';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import type { FindManyOptions } from 'typeorm';
@@ -446,7 +447,7 @@ describe('ImportacionesService clasificacion operativa', () => {
       const preview = await ctx.service.preview(file, dto);
       expect(
         preview.erroresPreliminares
-          .filter((issue) => issue.tipo === 'ERROR')
+          .filter((issue) => issue.tipo === RowIssueType.ERROR)
           .map((issue) => issue.numeroFila),
       ).toEqual([7, 8, 9]);
       expect(ctx.crearInfraccionCompleta).not.toHaveBeenCalled();
@@ -477,8 +478,15 @@ describe('ImportacionesService clasificacion operativa', () => {
         [{ where: { claveTipoProcedimiento: 'INFRACCION_SIN_RETENCION' } }],
         [{ where: { claveTipoProcedimiento: 'INFRACCION' } }],
       ]);
+      expect(
+        ctx.crearInfraccionCompleta.mock.calls.map(([, usuario, lote]) => [
+          usuario,
+          lote,
+        ]),
+      ).toEqual(Array.from({ length: 4 }, () => [7, 1]));
       expect(ctx.findEncierro).toHaveBeenCalledTimes(1);
       expect(ctx.registrarRetencion).toHaveBeenCalledTimes(1);
+      expect(ctx.registrarRetencion.mock.calls[0]?.[0].idUsuarioRegistra).toBe(7);
       expect(ctx.registrarRetencion.mock.calls[0]?.[0].idEncierro).toBe(81);
       expect(ctx.registrarRetencion.mock.calls[0]?.[0].idInfraccion).toBe(900);
       expect(

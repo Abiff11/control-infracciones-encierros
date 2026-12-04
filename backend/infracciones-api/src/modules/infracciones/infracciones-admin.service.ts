@@ -1,3 +1,4 @@
+import { registrarHuellaExpediente } from '../auditoria/huella-operativa';
 import {
   BadRequestException,
   ConflictException,
@@ -138,6 +139,7 @@ export class InfraccionesAdminService {
         await this.validarReglasExpediente(manager, idInfraccion);
 
         const after = await this.loadSnapshot(manager, idInfraccion);
+        await registrarHuellaExpediente(manager, idInfraccion, audit.idUsuario, 'INFRACCION_EDITADA_ADMIN');
         await this.registrarAuditoria(manager, {
           ...audit,
           accion: 'INFRACCION_EDITADA_ADMIN',

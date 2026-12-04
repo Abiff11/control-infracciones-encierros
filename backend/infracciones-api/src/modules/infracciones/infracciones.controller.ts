@@ -299,7 +299,7 @@ export class InfraccionesController {
     @Body() registrarMovimientoDto: RegistrarMovimientoDto,
     @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.infraccionesService.registrarMovimiento({
+    return this.infraccionesService.registrarMovimientoManual({
       ...registrarMovimientoDto,
       idUsuario: currentUser.idUsuario,
     });

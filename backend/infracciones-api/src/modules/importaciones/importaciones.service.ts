@@ -840,6 +840,7 @@ export class ImportacionesService {
           },
         },
         params.idUsuario,
+        params.importacion.idImportacionInfracciones,
       )) as { infraccion: { idInfraccion: number } };
 
     if (clasificacion.debeRegistrarRetencion) {
@@ -857,6 +858,7 @@ export class ImportacionesService {
       } else if (resolvedEncierro.value) {
         try {
           await this.encierrosService.registrarRetencion({
+            idUsuarioRegistra: params.idUsuario,
             idInfraccion: infraccionResponse.infraccion.idInfraccion,
             idEncierro: resolvedEncierro.value.idEncierro,
             recibidoPor: 'IMPORTACION ANUAL',
