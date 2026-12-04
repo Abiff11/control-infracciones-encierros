@@ -63,7 +63,7 @@ function buildFlujo() {
     usuarioRegistra: usuario,
     fechaSolventacion: instante,
   });
-  const liberacion = Object.assign(new LiberacionVehiculo(), {
+  const liberacion: LiberacionVehiculo = Object.assign(new LiberacionVehiculo(), {
     idLiberacionVehiculo: 40,
     infraccion,
     pagoInfraccion: pago,
