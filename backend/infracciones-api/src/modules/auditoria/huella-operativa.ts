@@ -1,5 +1,7 @@
 import type { EntityManager } from 'typeorm';
 
+import { sanitizeAuditPayload } from '../../common/redact-sensitive-data';
+
 interface EventoMinimo {
   idUsuario: number;
   accion: string;
@@ -14,7 +16,7 @@ export async function auditarEventoMinimo(manager: EntityManager, evento: Evento
     `INSERT INTO auditoria (id_usuario, accion, entidad, entidad_id, despues_json)
      VALUES ($1, $2, $3, $4, $5::jsonb)`,
     [evento.idUsuario, evento.accion, evento.entidad, String(evento.entidadId),
-      evento.detalle ? JSON.stringify(evento.detalle) : null],
+      evento.detalle ? JSON.stringify(sanitizeAuditPayload(evento.detalle)) : null],
   );
 }
 
