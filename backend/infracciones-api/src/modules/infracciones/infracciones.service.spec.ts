@@ -21,6 +21,10 @@ type RepositoryMock = {
   save: jest.Mock;
 };
 
+type CreateInfraccionCompletaOverrides = {
+  [K in keyof CreateInfraccionCompletaDto]?: Partial<CreateInfraccionCompletaDto[K]>;
+};
+
 interface ServiceContext {
   service: InfraccionesService;
   repositories: {
@@ -61,7 +65,7 @@ function createRepositoryMock(): RepositoryMock {
 }
 
 function createBaseDto(
-  overrides?: Partial<CreateInfraccionCompletaDto>,
+  overrides?: CreateInfraccionCompletaOverrides,
 ): CreateInfraccionCompletaDto {
   const baseDto: CreateInfraccionCompletaDto = {
     infractor: {

@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { PassThrough } from 'node:stream';
 import * as XLSX from 'xlsx';
 
+import { ExportInfraccionesExcelDto } from './dto/export-infracciones-excel.dto';
 import { InfraccionesExcelReportService } from './infracciones-excel-report.service';
 
 jest.setTimeout(30_000);
@@ -62,7 +63,8 @@ async function writeToBuffer(
     stream.on('error', reject);
   });
 
-  const result = await service.write({ campos }, stream);
+  const query = Object.assign(new ExportInfraccionesExcelDto(), { campos });
+  const result = await service.write(query, stream);
   await completed;
   return { buffer: Buffer.concat(chunks), result };
 }
@@ -74,9 +76,11 @@ describe('InfraccionesExcelReportService', () => {
 
     expect(buffer.subarray(0, 2).toString()).toBe('PK');
     expect(result).toEqual({ total, rowsWritten: total });
-    expect(infraccionesListService.countForReport).toHaveBeenCalledWith({
+    expect(infraccionesListService.countForReport).toHaveBeenCalledWith(expect.objectContaining({
       campos: ['folioInfraccion', 'observaciones'],
-    });
+      page: 1,
+      limit: 10,
+    }));
     expect(infraccionesListService.findForReportExportBlock).toHaveBeenCalledTimes(
       Math.ceil(total / 2_000),
     );
@@ -107,7 +111,10 @@ describe('InfraccionesExcelReportService', () => {
     const { service, infraccionesListService } = createService(1);
     const stream = new PassThrough();
 
-    await expect(service.write({ campos: ['campoNoPermitido'] }, stream)).rejects.toBeInstanceOf(
+    const query = Object.assign(new ExportInfraccionesExcelDto(), {
+      campos: ['campoNoPermitido'],
+    });
+    await expect(service.write(query, stream)).rejects.toBeInstanceOf(
       BadRequestException,
     );
     expect(infraccionesListService.countForReport).not.toHaveBeenCalled();
