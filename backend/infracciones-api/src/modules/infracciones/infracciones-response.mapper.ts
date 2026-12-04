@@ -14,7 +14,9 @@ function relation<T, R>(
   value: T | null | undefined,
   project: (value: T) => R,
 ): R | null | undefined {
-  return value == null ? value : project(value);
+  if (value === null) return null;
+  if (value === undefined) return undefined;
+  return project(value);
 }
 
 function fecha(value: Date | null | undefined): string | null | undefined {
