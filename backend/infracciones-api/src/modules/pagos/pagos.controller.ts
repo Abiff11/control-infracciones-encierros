@@ -20,6 +20,10 @@ import { RoleAuthGuard } from '../auth/guards/role-auth.guard';
 import { FindConceptosPagoQueryDto } from './dto/find-conceptos-pago-query.dto';
 import { RegistrarNoAplicaPagoDto } from './dto/registrar-no-aplica-pago.dto';
 import { RegistrarPagoDto } from './dto/registrar-pago.dto';
+import {
+  toPagoPublico,
+  toSolventacionPublica,
+} from '../infracciones/infracciones-response.mapper';
 import { PagosService } from './pagos.service';
 
 @ApiTags('pagos')
@@ -38,49 +42,58 @@ export class PagosController {
 
   @Get('no-aplica/infraccion/:idInfraccion')
   @ApiOperation({ summary: 'Obtener solventacion sin pago por infraccion' })
-  findNoAplicaByInfraccion(
+  async findNoAplicaByInfraccion(
     @Param('idInfraccion', ParseIntPipe) idInfraccion: number,
   ) {
-    return this.pagosService.findNoAplicaByInfraccion(idInfraccion);
+    const solventacion =
+      await this.pagosService.findNoAplicaByInfraccion(idInfraccion);
+    return solventacion === null ? null : toSolventacionPublica(solventacion);
   }
 
   @Get('infraccion/:idInfraccion')
   @ApiOperation({ summary: 'Listar pagos por infracción' })
-  findByInfraccion(@Param('idInfraccion', ParseIntPipe) idInfraccion: number) {
-    return this.pagosService.findByInfraccion(idInfraccion);
+  async findByInfraccion(@Param('idInfraccion', ParseIntPipe) idInfraccion: number) {
+    const pagos = await this.pagosService.findByInfraccion(idInfraccion);
+    return pagos.map(toPagoPublico);
   }
 
   @Get(':idPagoInfraccion')
   @ApiOperation({ summary: 'Obtener pago por id' })
-  findById(@Param('idPagoInfraccion', ParseIntPipe) idPagoInfraccion: number) {
-    return this.pagosService.findByIdOrFail(idPagoInfraccion);
+  async findById(@Param('idPagoInfraccion', ParseIntPipe) idPagoInfraccion: number) {
+    return toPagoPublico(
+      await this.pagosService.findByIdOrFail(idPagoInfraccion),
+    );
   }
 
   @Roles(...PAYMENT_ROLES)
   @Post('no-aplica')
   @InfraccionWriteLock('body.idInfraccion')
   @ApiOperation({ summary: 'Solventar infraccion cuando no aplica pago' })
-  registrarNoAplicaPago(
+  async registrarNoAplicaPago(
     @Body() dto: RegistrarNoAplicaPagoDto,
     @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.pagosService.registrarNoAplicaPago({
-      ...dto,
-      idUsuarioRegistra: currentUser.idUsuario,
-    });
+    return toSolventacionPublica(
+      await this.pagosService.registrarNoAplicaPago({
+        ...dto,
+        idUsuarioRegistra: currentUser.idUsuario,
+      }),
+    );
   }
 
   @Roles(...PAYMENT_ROLES)
   @Post()
   @InfraccionWriteLock('body.idInfraccion')
   @ApiOperation({ summary: 'Registrar pago por línea de captura' })
-  registrarPago(
+  async registrarPago(
     @Body() registrarPagoDto: RegistrarPagoDto,
     @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.pagosService.registrarPago({
-      ...registrarPagoDto,
-      idUsuarioRegistraPago: currentUser.idUsuario,
-    });
+    return toPagoPublico(
+      await this.pagosService.registrarPago({
+        ...registrarPagoDto,
+        idUsuarioRegistraPago: currentUser.idUsuario,
+      }),
+    );
   }
 }

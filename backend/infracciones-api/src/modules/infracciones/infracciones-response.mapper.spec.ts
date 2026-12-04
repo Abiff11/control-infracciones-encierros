@@ -1,3 +1,4 @@
+import { PagoConcepto } from '../pagos/entities/pago-concepto.entity';
 import { RetencionVehiculo } from '../encierros/entities/retencion-vehiculo.entity';
 import { SalidaVehiculo } from '../encierros/entities/salida-vehiculo.entity';
 import { LiberacionVehiculo } from '../liberaciones/entities/liberacion-vehiculo.entity';
@@ -11,6 +12,8 @@ import {
   toFlujoPublico,
   toInfraccionPublica,
   toMovimientoPublico,
+  toPagoPublico,
+  toSolventacionPublica,
 } from './infracciones-response.mapper';
 import { redactOperationalSensitiveDataForConsulta } from './infracciones.visibility';
 
@@ -205,5 +208,44 @@ describe('Proyecciones HTTP de infracciones', () => {
     expect(result.pagos).toEqual([]);
     expect(result.infraccion).not.toBe(flujo.infraccion);
     expect(flujo.infraccion.usuarioCaptura.passwordHash).toBe('sintetico');
+  });
+});
+
+describe('Proyecciones HTTP de pagos y solventaciones', () => {
+  it('preserva conceptos, orden y montos sin exponer el usuario ni relaciones inversas', () => {
+    const flujo = buildFlujo();
+    const pago = flujo.pagos[0];
+    const concepto = Object.assign(new PagoConcepto(), {
+      idPagoConcepto: 1,
+      monto: '100.00',
+      orden: 1,
+      pagoInfraccion: pago,
+      conceptoPago: { idConceptoPago: 2, claveConcepto: 'QA', activo: true },
+    });
+    pago.conceptos = [concepto];
+    const result = toPagoPublico(pago);
+    expect(result.usuarioRegistraPago).toStrictEqual(identidad);
+    expect(result.infraccion?.usuarioCaptura).toStrictEqual(identidad);
+    expect(result.conceptos).toStrictEqual([{
+      idPagoConcepto: 1,
+      monto: '100.00',
+      orden: 1,
+      conceptoPago: { idConceptoPago: 2, claveConcepto: 'QA', activo: true },
+    }]);
+    expect(result.monto).toBe('100.00');
+    expect(JSON.stringify(result)).not.toContain('passwordHash');
+    expect(JSON.stringify(result)).not.toContain('refreshTokenHash');
+  });
+
+  it('protege la solventacion y su infraccion conservando la fecha y el motivo', () => {
+    const solventacion = buildFlujo().liberaciones[0].solventacionSinPago;
+    if (!solventacion) throw new Error('Fixture sin solventacion');
+    solventacion.motivo = 'Motivo QA';
+    const result = toSolventacionPublica(solventacion);
+    expect(result.usuarioRegistra).toStrictEqual(identidad);
+    expect(result.infraccion?.usuarioCaptura).toStrictEqual(identidad);
+    expect(result.fechaSolventacion).toBe(instante.toISOString());
+    expect(result.motivo).toBe('Motivo QA');
+    expect(JSON.stringify(result)).not.toContain('authSessionVersion');
   });
 });

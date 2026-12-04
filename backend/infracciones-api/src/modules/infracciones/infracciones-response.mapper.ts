@@ -111,7 +111,7 @@ export function toInfraccionPublica(infraccion: Infraccion) {
   };
 }
 
-function toPagoPublico(pago: PagoInfraccion) {
+export function toPagoPublico(pago: PagoInfraccion) {
   return {
     idPagoInfraccion: pago.idPagoInfraccion,
     infraccion: relation(pago.infraccion, toInfraccionPublica),
@@ -138,7 +138,7 @@ function toPagoPublico(pago: PagoInfraccion) {
   };
 }
 
-function toSolventacionPublica(solventacion: SolventacionSinPago) {
+export function toSolventacionPublica(solventacion: SolventacionSinPago) {
   return {
     idSolventacionSinPago: solventacion.idSolventacionSinPago,
     infraccion: relation(solventacion.infraccion, toInfraccionPublica),
