@@ -45,14 +45,14 @@ export class UsuariosController {
 
   @Post()
   @ApiOperation({ summary: 'Crear usuario' })
-  create(@Body() dto: CreateUsuarioDto) {
-    return this.usuariosService.create(dto);
+  create(@Body() dto: CreateUsuarioDto, @CurrentUser() actor: LoginResponseUsuarioDto) {
+    return this.usuariosService.create(dto, actor.idUsuario);
   }
 
   @Patch(':id')
   @ApiOperation({ summary: 'Actualizar usuario' })
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateUsuarioDto) {
-    return this.usuariosService.update(id, dto);
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateUsuarioDto, @CurrentUser() actor: LoginResponseUsuarioDto) {
+    return this.usuariosService.update(id, dto, actor.idUsuario);
   }
 
   @Delete(':id')

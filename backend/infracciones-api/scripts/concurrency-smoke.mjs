@@ -176,6 +176,86 @@ async function authPost(actor, path, body) {
   });
 }
 
+async function comprobarAuditoriaAdministrativa(client, actor) {
+  const [{ id_usuario: actorId, id_rol: idRol }] = (await client.query(
+    'SELECT id_usuario, id_rol FROM usuarios WHERE email = $1', [adminEmail],
+  )).rows;
+  const marca = Date.now().toString(36);
+  const usuario = await postCreated(actor, '/api/usuarios', {
+    nombreUsuario: 'Usuario sintético de auditoría',
+    email: `auditoria-${marca}@example.test`,
+    password: `QA-Ficticio-${marca}-2026!`,
+    idRol,
+  });
+  const catalogo = await postCreated(actor, '/api/catalogos/servicios', { nombreServicio: 'SERVICIO QA ' + marca });
+  const editar = (url, data) => fetch(baseUrl + url, {
+    method: 'PATCH', headers: authHeaders(actor, true), body: JSON.stringify(data),
+  });
+  const u = await editar('/api/usuarios/' + usuario.idUsuario, { nombreUsuario: 'Usuario QA editado' });
+  assert(u.ok, 'No se pudo editar el usuario sintético');
+  const c = await editar('/api/catalogos/servicios/' + catalogo.idServicio, { nombreServicio: 'SERVICIO QA EDITADO ' + marca });
+  assert(c.ok, 'No se pudo editar el catálogo sintético');
+  const d = await fetch(baseUrl + '/api/usuarios/' + usuario.idUsuario, {
+    method: 'DELETE', headers: authHeaders(actor),
+  });
+  assert(d.ok, 'No se pudo desactivar el usuario sintético');
+  const respuesta = await authGet(actor, '/api/auditoria?idUsuario=' + actorId + '&limit=100');
+  const resultado = await parseResponse(respuesta);
+  assert(respuesta.ok && resultado.items.every((item) => item.idUsuario === actorId),
+    'La auditoría debe filtrar por el usuario que ejecutó las acciones');
+  for (const [accion, entidad, id] of [
+    ['CREAR_USUARIO', 'usuarios', usuario.idUsuario],
+    ['EDITAR_USUARIO', 'usuarios', usuario.idUsuario],
+    ['DESACTIVAR_USUARIO', 'usuarios', usuario.idUsuario],
+    ['CATALOGO_CREADO', 'servicio', catalogo.idServicio],
+    ['CATALOGO_EDITADO', 'servicio', catalogo.idServicio],
+  ]) {
+    const eventos = resultado.items.filter((item) =>
+      item.accion === accion && item.entidad === entidad && item.entidadId === String(id));
+    assert(eventos.length === 1 && !Number.isNaN(Date.parse(eventos[0].createdAt)),
+      'Falta una huella única, atribuida y fechada para ' + accion);
+  }
+  console.log('Auditoría por usuario: alta, edición y baja de usuario; alta y edición de catálogo verificadas');
+}
+
+async function comprobarCorreccionExpediente(client, actor, idInfraccion, idRetencionVehiculo) {
+  const path = '/api/infracciones/' + idInfraccion;
+  const snapshot = await authGet(actor, path + '/admin');
+  assert(snapshot.ok, 'No se pudo cargar el expediente para edición');
+  const { versionExpediente } = await parseResponse(snapshot);
+  const edited = await fetch(baseUrl + path, {
+    method: 'PATCH', headers: authHeaders(actor, true),
+    body: JSON.stringify({
+      versionExpediente,
+      motivoEdicion: 'Motivo interno sintético no visible en la bitácora',
+      infraccion: { observaciones: 'Observación corregida de prueba' },
+    }),
+  });
+  assert(edited.ok, 'No se pudo editar el expediente: HTTP ' + edited.status);
+  const actual = await parseResponse(edited);
+  const [{ id_salida_vehiculo: idSalida }] = (await client.query(
+    'SELECT id_salida_vehiculo FROM salida_vehiculo WHERE id_retencion_vehiculo = $1',
+    [idRetencionVehiculo],
+  )).rows;
+  const eliminada = await fetch(baseUrl + path + '/admin/operaciones/SALIDA/' + idSalida, {
+    method: 'DELETE', headers: authHeaders(actor, true),
+    body: JSON.stringify({
+      versionExpediente: actual.versionExpediente,
+      motivoEliminacion: 'Motivo interno sintético de retiro',
+    }),
+  });
+  assert(eliminada.ok, 'No se pudo retirar la salida: HTTP ' + eliminada.status);
+  const bitacora = await parseResponse(await authGet(actor, path + '/movimientos'));
+  for (const accion of ['INFRACCION_EDITADA_ADMIN', 'OPERACION_SALIDA_ELIMINADA_ADMIN']) {
+    const eventos = bitacora.filter((item) => item.accion === accion);
+    assert(eventos.length === 1 && eventos[0].usuario.idUsuario && eventos[0].fechaRegistro &&
+      eventos[0].observaciones === null, 'La bitácora no conservó una huella mínima por acción');
+  }
+  assert(bitacora.some((item) => item.accion === 'VEHICULO_ENTREGADO'),
+    'El retiro administrativo no debe borrar la huella de la salida original');
+  console.log('Correcciones administrativas: editar y retirar una salida dejó huella sin exponer motivos internos');
+}
+
 function dbClient() {
   return new Client({
     host: process.env.DB_HOST,
@@ -1226,6 +1306,18 @@ async function runTerritorialImportE2e(client, actor) {
     'El filtro de historial no recupera el lote multirregional');
   assert(isDeepStrictEqual(before, (await client.query(catalogSql)).rows),
     'La importacion altero el catalogo territorial');
+  const huella = (await client.query(
+    `SELECT COUNT(*)::int AS n
+     FROM infracciones i JOIN infraccion_movimiento m USING (id_infraccion)
+     JOIN auditoria a ON a.entidad_id = i.id_infraccion::text
+      AND a.accion = 'INFRACCION_IMPORTADA'
+     WHERE i.folio_infraccion = ANY($1)
+       AND m.accion = 'INFRACCION_IMPORTADA' AND m.fecha_registro IS NOT NULL
+       AND a.id_usuario = m.id_usuario
+       AND a.despues_json->>'idImportacion' = $2`,
+    [folios, String(lot.idImportacionInfracciones)],
+  )).rows[0];
+  assert(huella.n === 3, 'Cada expediente importado debe conservar usuario, hora y lote, sin duplicados');
   console.log('Q5_4_IMPORTACION_MULTIRREGIONAL_HTTP_E2E_OK: 3 importadas, 2 rechazadas, historial y catalogo preservados');
 }
 
@@ -1249,6 +1341,7 @@ async function main() {
     const actorA = await login(adminEmail, adminPassword, 'admin A');
     const actorB = await login(secondAdminEmail, secondAdminPassword, 'admin B');
 
+    await comprobarAuditoriaAdministrativa(client, actorA);
     await runPaymentRollbackCases(client, actorA, ids);
     await runOperationRollbackCases(client, actorA, ids);
 
@@ -1366,6 +1459,39 @@ async function main() {
       'id',
     );
 
+    const { rows: movimientosAuditados } = await client.query(
+      `SELECT accion, fecha_registro, fecha_movimiento_instante, id_usuario
+       FROM infraccion_movimiento
+       WHERE id_infraccion = $1
+         AND accion IN ('INFRACCION_CAPTURADA', 'INGRESO_ENCIERRO_REGISTRADO', 'PAGO_REGISTRADO', 'LIBERACION_GENERADA', 'VEHICULO_ENTREGADO')
+       ORDER BY id_infraccion_movimiento`,
+      [idInfraccion],
+    );
+    assert(
+      isDeepStrictEqual(movimientosAuditados.map((row) => row.accion), [
+        'INFRACCION_CAPTURADA', 'INGRESO_ENCIERRO_REGISTRADO', 'PAGO_REGISTRADO', 'LIBERACION_GENERADA', 'VEHICULO_ENTREGADO',
+      ]),
+      'Captura, ingreso, pago, liberación y salida deben generar un movimiento independiente',
+    );
+    assert(
+      movimientosAuditados.every((row, index, rows) =>
+        row.fecha_registro instanceof Date &&
+        row.fecha_movimiento_instante instanceof Date &&
+        Number(row.id_usuario) > 0 &&
+        (index === 0 || rows[index - 1].fecha_registro < row.fecha_registro)),
+      'Cada operación debe conservar el usuario, su instante operativo y su propia hora de registro',
+    );
+    const detalleBitacora = await authGet(actorA, `/api/infracciones/${idInfraccion}/detalle`);
+    const bitacoraBody = await parseResponse(detalleBitacora);
+    assert(detalleBitacora.ok && Array.isArray(bitacoraBody.movimientos), 'No se pudo consultar la bitácora');
+    for (const row of movimientosAuditados) {
+      const evento = bitacoraBody.movimientos.find((movimiento) => movimiento.accion === row.accion);
+      assert(evento?.fechaRegistro === row.fecha_registro.toISOString() &&
+        evento?.fechaMovimiento === row.fecha_movimiento_instante.toISOString(),
+        'La API debe devolver ambos instantes sin cambiar el día ni la hora');
+    }
+    console.log('Bitácora de captura, ingreso, pago, liberación y salida: usuario e instantes independientes verificados');
+
     const statusResult = await client.query(
       `
         SELECT e.nombre_estatus
@@ -1457,6 +1583,7 @@ async function main() {
     });
     console.log('SEC01_PROYECCIONES_HTTP_OK');
 
+    await comprobarCorreccionExpediente(client, actorA, idInfraccion, idRetencionVehiculo);
     await runOperationalE2e(client, actorA, ids);
     await runTerritorialImportE2e(client, actorA);
     console.log('CONCURRENCY_SMOKE_OK');

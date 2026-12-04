@@ -312,7 +312,7 @@ export class InfraccionesController {
     @Body() registrarMovimientoDto: RegistrarMovimientoDto,
     @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    const movimiento = await this.infraccionesService.registrarMovimiento({
+    const movimiento = await this.infraccionesService.registrarMovimientoManual({
       ...registrarMovimientoDto,
       idUsuario: currentUser.idUsuario,
     });

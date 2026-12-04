@@ -45,6 +45,7 @@ describe('EncierrosService registrarRetencion', () => {
 
     await expect(
       service.registrarRetencion({
+        idUsuarioRegistra: 9,
         idInfraccion: 10,
         idEncierro: 4,
         recibidoPor: 'Operador',
@@ -63,25 +64,34 @@ describe('EncierrosService registrarRetencion', () => {
           nombreTipoProcedimiento: 'INFRACCION',
           permiteRetencion: true,
         },
+        estatusInfraccion: { idEstatusInfraccion: 3 },
       }),
+      registrarMovimiento: jest.fn(),
     };
+    const manager = { getRepository: jest.fn(() => retencionesRepository) };
+    const registrar = jest.fn();
 
     const service = new EncierrosService(
-      {} as never,
+      { transaction: (fn: (m: typeof manager) => unknown) => fn(manager) } as never,
       encierrosRepository as never,
       retencionesRepository as never,
       salidasRepository as never,
-      { registrar: jest.fn() } as never,
+      { registrar } as never,
       infraccionesService as never,
     );
 
     await service.registrarRetencion({
+      idUsuarioRegistra: 9,
       idInfraccion: 11,
       idEncierro: 7,
       recibidoPor: 'Operador',
     });
 
     expect(retencionesRepository.save).toHaveBeenCalled();
+    expect(infraccionesService.registrarMovimiento).toHaveBeenCalledWith(
+      expect.objectContaining({ idUsuario: 9, idInfraccion: 11, accion: 'INGRESO_ENCIERRO_REGISTRADO' }), manager,
+    );
+    expect(registrar).toHaveBeenCalledWith(expect.objectContaining({ idUsuario: 9 }), manager);
   });
 
   it('rechaza una segunda retencion para la misma infraccion', async () => {
@@ -111,6 +121,7 @@ describe('EncierrosService registrarRetencion', () => {
 
     await expect(
       service.registrarRetencion({
+        idUsuarioRegistra: 9,
         idInfraccion: 11,
         idEncierro: 7,
         recibidoPor: 'Operador',
@@ -587,6 +598,7 @@ describe('EncierrosService resolverObservacion', () => {
           : [];
         return Promise.resolve([filas, cantidad]);
       }
+      if (sql.includes('INSERT INTO infraccion_movimiento')) return Promise.resolve([{ id: 91 }]);
       throw new Error('SQL inesperado: ' + sql);
     });
     const manager = {

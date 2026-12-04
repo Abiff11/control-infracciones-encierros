@@ -35,4 +35,19 @@ export class InfraccionMovimiento {
 
   @Column({ name: 'fecha_movimiento', type: 'timestamp' })
   fechaMovimiento!: Date;
+
+  @Column({
+    name: 'fecha_movimiento_instante',
+    type: 'timestamptz',
+    nullable: true,
+  })
+  fechaMovimientoInstante?: Date | null;
+
+  @Column({
+    name: 'fecha_registro',
+    type: 'timestamptz',
+    nullable: true,
+    default: () => 'clock_timestamp()',
+  })
+  fechaRegistro?: Date | null;
 }

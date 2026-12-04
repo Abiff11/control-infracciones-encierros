@@ -12,6 +12,23 @@ export interface RowIssue {
   mensaje: string;
 }
 
+export type ClasificacionOperativa =
+  | {
+      claveTipoProcedimiento: 'INFRACCION_SIN_RETENCION';
+      debeRegistrarRetencion: false;
+      issue: null;
+    }
+  | {
+      claveTipoProcedimiento: 'INFRACCION';
+      debeRegistrarRetencion: true;
+      issue: null;
+    }
+  | {
+      claveTipoProcedimiento: null;
+      debeRegistrarRetencion: null;
+      issue: RowIssue;
+    };
+
 export interface NormalizedInfraccionesExcelRow {
   numeroFila: number;
   rawRow: Record<string, unknown>;
@@ -137,6 +154,58 @@ export function normalizeClaseVehiculoText(value: unknown): string | null {
 export function normalizeCatalogKey(value: unknown): string | null {
   const normalized = normalizeCatalogText(value);
   return normalized ? normalized.replace(/\s+/g, ' ') : null;
+}
+
+export function resolveClasificacionOperativa(
+  value: unknown,
+  encierro: unknown,
+): ClasificacionOperativa {
+  const clasificacion = normalizeCatalogKey(value);
+
+  if (clasificacion === 'SOLO INFRACCION') {
+    if (normalizeCatalogText(encierro)) {
+      return {
+        claveTipoProcedimiento: null,
+        debeRegistrarRetencion: null,
+        issue: {
+          tipo: RowIssueType.ERROR,
+          campo: 'encierro',
+          valor: normalizeCatalogText(encierro),
+          mensaje: 'La fila indica solo infraccion pero trae encierro.',
+        },
+      };
+    }
+
+    return {
+      claveTipoProcedimiento: 'INFRACCION_SIN_RETENCION',
+      debeRegistrarRetencion: false,
+      issue: null,
+    };
+  }
+
+  if (
+    clasificacion === 'VEH. DETENIDO' ||
+    clasificacion === 'VEHICULO DETENIDO'
+  ) {
+    return {
+      claveTipoProcedimiento: 'INFRACCION',
+      debeRegistrarRetencion: true,
+      issue: null,
+    };
+  }
+
+  return {
+    claveTipoProcedimiento: null,
+    debeRegistrarRetencion: null,
+    issue: {
+      tipo: RowIssueType.ERROR,
+      campo: 'soloInfraccionOVehiculoDetenido',
+      valor: clasificacion,
+      mensaje: clasificacion
+        ? 'Clasificacion desconocida; usa SOLO INFRACCION, VEH. DETENIDO o VEHICULO DETENIDO.'
+        : 'La clasificacion solo infraccion o vehiculo detenido es obligatoria.',
+    },
+  };
 }
 
 export function normalizeMotivoKey(value: unknown): string | null {
@@ -330,6 +399,18 @@ export function mapInfraccionesExcelRow(
   expectedYear: number,
 ): NormalizedInfraccionesExcelRow {
   const issues: RowIssue[] = [];
+  const soloInfraccionOVehiculoDetenido = normalizeCatalogKey(
+    getCellValue(row.values, 29),
+  );
+  const encierro = normalizeCatalogText(getCellValue(row.values, 30));
+  const clasificacion = resolveClasificacionOperativa(
+    soloInfraccionOVehiculoDetenido,
+    encierro,
+  );
+
+  if (clasificacion.issue) {
+    issues.push(clasificacion.issue);
+  }
 
   const hora = parseExcelTime(getCellValue(row.values, 23));
   if (hora.warning) {
@@ -449,10 +530,8 @@ export function mapInfraccionesExcelRow(
     calle: normalizeCatalogText(getCellValue(row.values, 22)),
     hora: hora.hora,
     motivos,
-    soloInfraccionOVehiculoDetenido: normalizeCatalogText(
-      getCellValue(row.values, 29),
-    ),
-    encierro: normalizeCatalogText(getCellValue(row.values, 30)),
+    soloInfraccionOVehiculoDetenido,
+    encierro,
     observaciones: normalizeText(getCellValue(row.values, 31)),
     clavePolicia: normalizeCatalogText(getCellValue(row.values, 32)),
     numParteInformativo: normalizeCatalogText(getCellValue(row.values, 33)),
@@ -471,9 +550,7 @@ export function mapInfraccionesExcelRows(
 }
 
 export function isVehiculoDetenido(value: string | null): boolean {
-  if (!value) {
-    return false;
-  }
-
-  return value === 'VEH. DETENIDO' || value === 'VEHICULO DETENIDO';
+  return (
+    resolveClasificacionOperativa(value, null).debeRegistrarRetencion === true
+  );
 }
