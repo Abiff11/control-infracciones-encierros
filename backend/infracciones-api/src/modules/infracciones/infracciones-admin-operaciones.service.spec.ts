@@ -5,6 +5,7 @@ import { InfraccionesAdminOperacionesService } from './infracciones-admin-operac
 
 function createHarness() {
   const query = jest.fn((sql: string) => {
+    if (sql.includes('INSERT INTO infraccion_movimiento')) return Promise.resolve([{ id: 91 }]);
     if (
       sql.includes('FROM pago_infraccion') &&
       sql.includes('id_pago_infraccion = $1')

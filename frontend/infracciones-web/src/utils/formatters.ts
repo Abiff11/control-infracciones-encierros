@@ -10,6 +10,16 @@ const DATE_TIME_FORMAT = new Intl.DateTimeFormat('es-MX', {
   hour12: true,
   timeZone: APP_TIME_ZONE,
 });
+const AUDIT_DATE_TIME_FORMAT = new Intl.DateTimeFormat('es-MX', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+  timeZone: APP_TIME_ZONE,
+});
 const TIME_OF_DAY_FORMAT = new Intl.DateTimeFormat('es-MX', {
   hour: 'numeric',
   minute: '2-digit',
@@ -78,6 +88,13 @@ export function formatDateTime(value: string | null | undefined): string {
   }
 
   return DATE_TIME_FORMAT.format(parsed);
+}
+
+export function formatAuditDateTime(value: string | null | undefined): string {
+  if (!value) return EMPTY_LABEL;
+
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? EMPTY_LABEL : AUDIT_DATE_TIME_FORMAT.format(parsed);
 }
 
 export function formatDate(value: string | null | undefined): string {
