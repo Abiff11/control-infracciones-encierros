@@ -52,6 +52,79 @@ const inventoryRoles: RoleName[] = [
   ROLES.OPERADOR,
 ];
 
+const usuarioOperativo = {
+  idUsuario: 25,
+  nombreUsuario: 'Usuario QA',
+  passwordHash: 'sintetico',
+  refreshTokenHash: 'sintetico',
+  authSessionVersion: 1,
+  refreshTokenExpiresAt: '2026-12-04T18:00:00.000Z',
+  failedLoginAttempts: 2,
+  lockedUntil: null,
+  passwordChangedAt: null,
+  lastLoginAt: null,
+};
+const infraccionOperativa = {
+  idInfraccion: 15,
+  folioInfraccion: 'QA-15',
+  usuarioCaptura: usuarioOperativo,
+};
+const pagoOperativo = {
+  idPagoInfraccion: 8,
+  usuarioRegistraPago: usuarioOperativo,
+  infraccion: infraccionOperativa,
+};
+const solventacionOperativa = {
+  idSolventacionSinPago: 11,
+  usuarioRegistra: usuarioOperativo,
+  infraccion: infraccionOperativa,
+};
+const liberacionOperativa = {
+  idLiberacionVehiculo: 9,
+  usuarioLibera: usuarioOperativo,
+  pagoInfraccion: pagoOperativo,
+  infraccion: infraccionOperativa,
+};
+const movimientoOperativo = {
+  idInfraccionMovimiento: 12,
+  usuario: usuarioOperativo,
+  fechaMovimiento: new Date('2026-12-04T15:00:00.000Z'),
+};
+const flujoOperativo = {
+  infraccion: infraccionOperativa,
+  motivos: [],
+  pagos: [pagoOperativo],
+  liberaciones: [liberacionOperativa],
+  retenciones: [],
+  salidas: [{ idSalidaVehiculo: 6, usuarioValidaSalida: usuarioOperativo }],
+  movimientos: [movimientoOperativo],
+};
+
+function assertOperativeUsers(value: unknown): void {
+  if (Array.isArray(value)) {
+    for (const item of value as unknown[]) assertOperativeUsers(item);
+    return;
+  }
+  if (value === null || typeof value !== 'object') return;
+  for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+    if ([
+      'passwordhash', 'refreshtokenhash', 'authsessionversion',
+      'refreshtokenexpiresat', 'failedloginattempts', 'lockeduntil',
+      'passwordchangedat', 'lastloginat',
+    ].includes(key.toLowerCase().replace(/[^a-z0-9]/gu, ''))) {
+      throw new Error('Campo de autenticacion expuesto: ' + key);
+    }
+    if (['usuario', 'usuarioCaptura', 'usuarioRegistraPago', 'usuarioRegistra',
+      'usuarioLibera', 'usuarioValidaSalida'].includes(key) && nested != null) {
+      expect(nested).toStrictEqual({
+        idUsuario: 25,
+        nombreUsuario: 'Usuario QA',
+      });
+    }
+    assertOperativeUsers(nested);
+  }
+}
+
 const encierros = {
   findVehiculosEnEncierro: jest.fn().mockResolvedValue({
     data: [],
@@ -64,25 +137,57 @@ const encierros = {
   }),
   resolverObservacion: jest.fn().mockResolvedValue({ idObservacion: 21 }),
   registrarRetencion: jest.fn().mockResolvedValue({ idRetencionVehiculo: 5 }),
-  registrarSalida: jest.fn().mockResolvedValue({ idSalidaVehiculo: 6 }),
-  registrarSalidaAnticipada: jest.fn().mockResolvedValue({ idSalidaVehiculo: 7 }),
+  registrarSalida: jest.fn().mockResolvedValue({
+    idSalidaVehiculo: 6,
+    usuarioValidaSalida: usuarioOperativo,
+  }),
+  registrarSalidaAnticipada: jest.fn().mockResolvedValue({
+    idSalidaVehiculo: 7,
+    usuarioValidaSalida: usuarioOperativo,
+  }),
 };
 
 const infracciones = {
   getResumenPorEstatus: jest.fn().mockResolvedValue({ total: 0 }),
+  findByIdOrFail: jest.fn().mockResolvedValue(infraccionOperativa),
+  findFlujoByInfraccion: jest.fn().mockResolvedValue(flujoOperativo),
+  findMovimientosByInfraccion: jest.fn().mockResolvedValue([movimientoOperativo]),
+  registrarMovimiento: jest.fn().mockResolvedValue(movimientoOperativo),
   findDetalleCompletoByInfraccion: jest.fn().mockResolvedValue({
     idInfraccion: 15,
     vehiculo: { placas: 'ABC1234', serie: 'SERIE-PRUEBA' },
   }),
-  crearInfraccionCompleta: jest.fn().mockResolvedValue({ idInfraccion: 15 }),
+  crearInfraccionCompleta: jest.fn().mockResolvedValue({
+    infraccion: {
+      idInfraccion: 15,
+      folioInfraccion: 'QA-15',
+      usuarioCaptura: {
+        idUsuario: 25,
+        nombreUsuario: 'Usuario QA',
+        passwordHash: 'sintetico',
+        refreshTokenHash: 'sintetico',
+        authSessionVersion: 1,
+      },
+    },
+    motivos: [],
+    pagos: [],
+    liberaciones: [],
+    retenciones: [],
+    salidas: [],
+    movimientos: [],
+  }),
 };
 const pagos = {
   findByInfraccion: jest.fn().mockResolvedValue([]),
-  registrarPago: jest.fn().mockResolvedValue({ idPagoInfraccion: 8 }),
+  registrarPago: jest.fn().mockResolvedValue(pagoOperativo),
+  findByIdOrFail: jest.fn().mockResolvedValue(pagoOperativo),
+  findNoAplicaByInfraccion: jest.fn().mockResolvedValue(solventacionOperativa),
+  registrarNoAplicaPago: jest.fn().mockResolvedValue(solventacionOperativa),
 };
 const liberaciones = {
   findByInfraccion: jest.fn().mockResolvedValue([]),
-  generarLiberacion: jest.fn().mockResolvedValue({ idLiberacionVehiculo: 9 }),
+  generarLiberacion: jest.fn().mockResolvedValue(liberacionOperativa),
+  findByIdOrFail: jest.fn().mockResolvedValue(liberacionOperativa),
 };
 const usuarios = {
   findAll: jest.fn().mockResolvedValue({ data: [], meta: { total: 0 } }),
@@ -104,6 +209,39 @@ interface RoleScenario {
 }
 
 const escenarios: RoleScenario[] = [
+  ...([
+    ['/infracciones/15', infracciones.findByIdOrFail],
+    ['/infracciones/QA-15/flujo', infracciones.findFlujoByInfraccion],
+    ['/infracciones/15/movimientos', infracciones.findMovimientosByInfraccion],
+    ['/pagos/8', pagos.findByIdOrFail],
+    ['/pagos/no-aplica/infraccion/15', pagos.findNoAplicaByInfraccion],
+    ['/liberaciones/9', liberaciones.findByIdOrFail],
+  ] as const).map(([path, handler]): RoleScenario => ({
+    label: 'proteccion de credenciales ' + path,
+    method: 'get',
+    path,
+    allowed: ALL_ROLES,
+    successStatus: 200,
+    handler,
+  })),
+  {
+    label: 'registro manual de movimiento',
+    method: 'post',
+    path: '/infracciones/movimientos',
+    allowed: [ROLES.ADMIN],
+    successStatus: 201,
+    handler: infracciones.registrarMovimiento,
+    body: { idInfraccion: 15, idEstatusInfraccion: 1, accion: 'QA' },
+  },
+  {
+    label: 'solventacion sin pago',
+    method: 'post',
+    path: '/pagos/no-aplica',
+    allowed: [ROLES.ADMIN, ROLES.INFRACCIONES, ROLES.OPERADOR],
+    successStatus: 201,
+    handler: pagos.registrarNoAplicaPago,
+    body: { idInfraccion: 15, motivo: 'Motivo sintetico QA' },
+  },
   {
     label: 'resumen de infracciones',
     method: 'get',
@@ -320,7 +458,7 @@ describe('RBAC HTTP: siete roles y rutas operativas críticas', () => {
         canActivate(context: ExecutionContext): boolean {
           const httpRequest = context.switchToHttp().getRequest<{
             headers: Record<string, string | undefined>;
-            user?: { idUsuario: number; rol: { nombreRol: RoleName } };
+            user?: { idUsuario: number; nombreUsuario: string; rol: { nombreRol: RoleName } };
           }>();
           const role = httpRequest.headers['x-test-role'];
           if (!role || !ALL_ROLES.includes(role as RoleName)) {
@@ -329,6 +467,7 @@ describe('RBAC HTTP: siete roles y rutas operativas críticas', () => {
 
           httpRequest.user = {
             idUsuario: 25,
+            nombreUsuario: 'Usuario QA',
             rol: { nombreRol: role as RoleName },
           };
           return true;
@@ -376,8 +515,23 @@ describe('RBAC HTTP: siete roles y rutas operativas críticas', () => {
           }
 
           const isAllowed = escenario.allowed.includes(role);
-          await call.expect(isAllowed ? escenario.successStatus : 403);
+          const response = await call.expect(
+            isAllowed ? escenario.successStatus : 403,
+          );
           expect(escenario.handler).toHaveBeenCalledTimes(isAllowed ? 1 : 0);
+          if (isAllowed) assertOperativeUsers(response.body as unknown);
+          if (
+            isAllowed &&
+            escenario.handler === infracciones.crearInfraccionCompleta
+          ) {
+            const body = response.body as {
+              infraccion: { usuarioCaptura: unknown };
+            };
+            expect(body.infraccion.usuarioCaptura).toStrictEqual({
+              idUsuario: 25,
+              nombreUsuario: 'Usuario QA',
+            });
+          }
         });
       }
     });

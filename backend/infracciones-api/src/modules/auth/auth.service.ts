@@ -281,10 +281,13 @@ export class AuthService {
     ip?: string,
     userAgent?: string,
   ): Promise<Usuario> {
-    const usuario = await this.usuariosRepository.findOne({
-      where: { email: email.trim().toLowerCase() },
-      relations: { rol: true },
-    });
+    // Solo la verificacion de credenciales necesita recuperar el hash.
+    const usuario = await this.usuariosRepository
+      .createQueryBuilder('usuario')
+      .leftJoinAndSelect('usuario.rol', 'rol')
+      .addSelect('usuario.passwordHash')
+      .where('usuario.email = :email', { email: email.trim().toLowerCase() })
+      .getOne();
 
     if (!usuario) {
       await this.registerLoginAttempt(

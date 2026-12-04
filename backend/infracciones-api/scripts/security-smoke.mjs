@@ -13,6 +13,7 @@ if (!adminPassword || !consultaPassword) {
 }
 
 const CSRF_COOKIE_NAME = 'cie_csrf_token';
+const REFRESH_COOKIE_NAME = 'cie_refresh_token';
 
 function assert(condition, message) {
   if (!condition) {
@@ -66,7 +67,7 @@ async function responseJson(response, label) {
   try {
     return JSON.parse(text);
   } catch {
-    throw new Error(`${label}: la respuesta no contiene JSON valido: ${text}`);
+    throw new Error(`${label}: la respuesta no contiene JSON valido`);
   }
 }
 
@@ -98,10 +99,9 @@ async function login(email, password, csrfToken, label) {
   });
 
   if (response.status < 200 || response.status >= 300) {
-    const body = await response.text();
     const retryAfter = response.headers.get('retry-after');
     throw new Error(
-      `${label} login: HTTP ${response.status}; retry-after=${retryAfter ?? 'none'}; body=${body}`,
+      `${label} login: HTTP ${response.status}; retry-after=${retryAfter ?? 'none'}`,
     );
   }
 
@@ -113,7 +113,11 @@ async function login(email, password, csrfToken, label) {
     `${label}: login no devolvio accessToken`,
   );
 
-  return payload.accessToken;
+  assert(!Object.hasOwn(payload.usuario ?? {}, 'passwordHash'), `${label}: hash en login`);
+  assert(!Object.hasOwn(payload.usuario ?? {}, 'refreshTokenHash'), `${label}: refresh hash en login`);
+  const refreshToken = extractCookie(response.headers, REFRESH_COOKIE_NAME);
+  assert(refreshToken, `${label}: falta cookie refresh`);
+  return { accessToken: payload.accessToken, refreshToken };
 }
 
 async function authGet(path, token) {
@@ -232,27 +236,58 @@ async function main() {
 
   console.log('== Security smoke: autenticacion ADMIN ==');
   const adminCsrf = await prepareCsrf('admin');
-  const adminToken = await login(
+  const adminSession = await login(
     adminEmail,
     adminPassword,
     adminCsrf,
     'admin',
   );
 
+  const adminToken = adminSession.accessToken;
   const adminPrivate = await authGet('/api/usuarios?limit=5', adminToken);
   assertStatus(adminPrivate, 200, 'ADMIN sobre /usuarios');
 
   console.log('== Security smoke: RBAC ==');
   const consultaCsrf = await prepareCsrf('consulta');
-  const consultaToken = await login(
+  const consultaSession = await login(
     consultaEmail,
     consultaPassword,
     consultaCsrf,
     'consulta',
   );
+  const consultaToken = consultaSession.accessToken;
   const forbiddenAdminRoute = await authGet('/api/usuarios', consultaToken);
   assertStatus(forbiddenAdminRoute, 403, 'CONSULTA sobre /usuarios');
   assertRequestId(forbiddenAdminRoute, 'CONSULTA sobre /usuarios');
+
+  console.log('== Security smoke: rotacion y revocacion de refresh ==');
+  const sessionHeaders = (refreshToken) => ({
+    cookie: `${csrfCookieHeader(consultaCsrf)}; ${REFRESH_COOKIE_NAME}=${encodeURIComponent(refreshToken)}`,
+    'x-csrf-token': consultaCsrf,
+  });
+  const refreshResponse = await fetch(`${baseUrl}/api/auth/refresh`, {
+    method: 'POST',
+    headers: sessionHeaders(consultaSession.refreshToken),
+  });
+  assertSuccess(refreshResponse, 'refresh CONSULTA');
+  const refreshed = await responseJson(refreshResponse, 'refresh CONSULTA');
+  assert(typeof refreshed.accessToken === 'string', 'refresh sin access token');
+  const rotated = extractCookie(refreshResponse.headers, REFRESH_COOKIE_NAME);
+  assert(rotated && rotated !== consultaSession.refreshToken, 'refresh no rotado');
+  const replay = await fetch(`${baseUrl}/api/auth/refresh`, {
+    method: 'POST',
+    headers: sessionHeaders(consultaSession.refreshToken),
+  });
+  assertStatus(replay, 401, 'refresh anterior rechazado');
+  const renewedAccess = await authGet('/api/infracciones?limit=1', refreshed.accessToken);
+  assertStatus(renewedAccess, 200, 'JWT renovado');
+  const logoutRefresh = await fetch(`${baseUrl}/api/auth/logout-tolerant`, {
+    method: 'POST',
+    headers: sessionHeaders(rotated),
+  });
+  assertSuccess(logoutRefresh, 'logout por refresh');
+  assertStatus(await authGet('/api/infracciones?limit=1', refreshed.accessToken), 401,
+    'JWT revocado por logout refresh');
 
   console.log('== Security smoke: CSRF en mutaciones autenticadas ==');
   const mutationWithoutCsrf = await fetch(`${baseUrl}/api/catalogos/regiones`, {

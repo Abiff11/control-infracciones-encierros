@@ -130,7 +130,12 @@ export class AuditoriaService {
     const [items, total] = await builder.getManyAndCount();
 
     return {
-      items,
+      // Sanea tambien los JSON historicos al responder, sin reescribirlos.
+      items: items.map((item) => ({
+        ...item,
+        antesJson: sanitizeAuditPayload(item.antesJson),
+        despuesJson: sanitizeAuditPayload(item.despuesJson),
+      })),
       meta: {
         page,
         limit,

@@ -30,6 +30,10 @@ import { RegistrarRetencionDto } from './dto/registrar-retencion.dto';
 import { RegistrarSalidaDto } from './dto/registrar-salida.dto';
 import { RegistrarSalidaAnticipadaDto } from './dto/registrar-salida-anticipada.dto';
 import { ResolverObservacionDto } from './dto/resolver-observacion.dto';
+import {
+  toRetencionPublica,
+  toSalidaPublica,
+} from '../infracciones/infracciones-response.mapper';
 import { EncierrosService } from './encierros.service';
 
 @ApiTags('encierros')
@@ -42,10 +46,12 @@ export class EncierrosController {
 
   @Get('retenciones/:idRetencionVehiculo')
   @ApiOperation({ summary: 'Obtener retención vehicular por id' })
-  findRetencionById(
+  async findRetencionById(
     @Param('idRetencionVehiculo', ParseIntPipe) idRetencionVehiculo: number,
   ) {
-    return this.encierrosService.findRetencionByIdOrFail(idRetencionVehiculo);
+    return toRetencionPublica(
+      await this.encierrosService.findRetencionByIdOrFail(idRetencionVehiculo),
+    );
   }
 
   @Roles(...INVENTORY_READ_ROLES)
@@ -104,8 +110,10 @@ export class EncierrosController {
   @Post('retenciones')
   @InfraccionWriteLock('body.idInfraccion')
   @ApiOperation({ summary: 'Registrar retención vehicular' })
-  registrarRetencion(@Body() registrarRetencionDto: RegistrarRetencionDto) {
-    return this.encierrosService.registrarRetencion(registrarRetencionDto);
+  async registrarRetencion(@Body() registrarRetencionDto: RegistrarRetencionDto) {
+    return toRetencionPublica(
+      await this.encierrosService.registrarRetencion(registrarRetencionDto),
+    );
   }
 
 
@@ -115,27 +123,29 @@ export class EncierrosController {
   @ApiOperation({
     summary: 'Registrar salida anticipada con expediente y retencion existentes',
   })
-  registrarSalidaAnticipada(
+  async registrarSalidaAnticipada(
     @Body() dto: RegistrarSalidaAnticipadaDto,
     @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.encierrosService.registrarSalidaAnticipada({
+    const salida = await this.encierrosService.registrarSalidaAnticipada({
       ...dto,
       idUsuarioValidaSalida: currentUser.idUsuario,
     });
+    return toSalidaPublica(salida, currentUser);
   }
 
   @Roles(...YARD_ROLES)
   @Post('salidas')
   @InfraccionWriteLock('body.idRetencionVehiculo')
   @ApiOperation({ summary: 'Registrar salida vehicular' })
-  registrarSalida(
+  async registrarSalida(
     @Body() registrarSalidaDto: RegistrarSalidaDto,
     @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.encierrosService.registrarSalida({
+    const salida = await this.encierrosService.registrarSalida({
       ...registrarSalidaDto,
       idUsuarioValidaSalida: currentUser.idUsuario,
     });
+    return toSalidaPublica(salida, currentUser);
   }
 }

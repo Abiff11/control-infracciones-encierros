@@ -1,3 +1,6 @@
+import 'reflect-metadata';
+
+import { FindInfraccionesQueryDto } from './dto/find-infracciones-query.dto';
 import { InfraccionesReportesService } from './infracciones-reportes.service';
 
 function createService(total: number) {
@@ -31,12 +34,13 @@ describe('InfraccionesReportesService', () => {
     { name: 'historial de 24,000 registros', query: {}, total: 24_000 },
   ])('devuelve exclusivamente total para $name', async ({ query, total }) => {
     const { service, infraccionesListService } = createService(total);
+    const requestQuery = Object.assign(new FindInfraccionesQueryDto(), query);
 
-    await expect(service.getReportAvailability(query)).resolves.toEqual({
+    await expect(service.getReportAvailability(requestQuery)).resolves.toEqual({
       total,
     });
     expect(infraccionesListService.countForReport).toHaveBeenCalledWith(
-      query,
+      requestQuery,
     );
   });
 
@@ -49,6 +53,6 @@ describe('InfraccionesReportesService', () => {
       infraccionesListService as never,
     );
 
-    await expect(service.getReportAvailability({})).rejects.toBe(error);
+    await expect(service.getReportAvailability(new FindInfraccionesQueryDto())).rejects.toBe(error);
   });
 });

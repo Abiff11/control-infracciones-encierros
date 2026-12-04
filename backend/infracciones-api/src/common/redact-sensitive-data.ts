@@ -1,12 +1,22 @@
 const REDACTED_VALUE = '[REDACTED]';
 
+// Las claves se normalizan antes de compararlas: camelCase, snake_case
+// y otras variantes de separadores comparten la misma regla.
 const SENSITIVE_KEYS = new Set([
   'password',
   'passwordhash',
-  'password_hash',
   'accesstoken',
+  'refreshtoken',
+  'refreshtokenhash',
+  'refreshtokenexpiresat',
+  'authsessionversion',
+  'failedloginattempts',
+  'lockeduntil',
+  'passwordchangedat',
+  'lastloginat',
   'authorization',
   'cookie',
+  'setcookie',
   'licencia',
   'telefono',
   'domicilio',
@@ -26,12 +36,12 @@ export function redactOperationalSensitiveData<T>(value: T): T {
 }
 
 function redactKeys(value: unknown, seen: WeakSet<object>): unknown {
-  if (Array.isArray(value)) {
-    return value.map((item) => redactKeys(item, seen));
-  }
-
   if (!value || typeof value !== 'object') {
     return value;
+  }
+
+  if (value instanceof Date) {
+    return value.toJSON();
   }
 
   if (seen.has(value)) {
@@ -39,23 +49,25 @@ function redactKeys(value: unknown, seen: WeakSet<object>): unknown {
   }
 
   seen.add(value);
-
-  const output: Record<string, unknown> = {};
-  for (const [key, nestedValue] of Object.entries(
-    value as Record<string, unknown>,
-  )) {
-    if (isSensitiveKey(key)) {
-      output[key] = REDACTED_VALUE;
-      continue;
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item: unknown) => redactKeys(item, seen));
     }
 
-    output[key] = redactKeys(nestedValue, seen);
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(
+        ([key, nestedValue]) => [
+          key,
+          isSensitiveKey(key) ? REDACTED_VALUE : redactKeys(nestedValue, seen),
+        ],
+      ),
+    );
+  } finally {
+    seen.delete(value);
   }
-
-  return output;
 }
 
 function isSensitiveKey(key: string): boolean {
-  const normalized = key.toLowerCase().replace(/[^a-z0-9_]/gu, '');
+  const normalized = key.toLowerCase().replace(/[^a-z0-9]/gu, '');
   return SENSITIVE_KEYS.has(normalized);
 }

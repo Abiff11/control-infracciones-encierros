@@ -597,7 +597,7 @@ describe('EncierrosService resolverObservacion', () => {
       }),
     };
     const dataSource = {
-      transaction: jest.fn((fn: (manager: typeof manager) => Promise<unknown>) => fn(manager)),
+      transaction: jest.fn((fn: (manager: unknown) => Promise<unknown>) => fn(manager)),
     };
     const service = new EncierrosService(
       dataSource as never, {} as never, {} as never, {} as never,
