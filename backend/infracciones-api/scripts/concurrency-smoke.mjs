@@ -31,6 +31,49 @@ function assert(condition, message) {
   }
 }
 
+// Nunca se imprimen valores de credenciales, solo rutas de propiedades.
+function assertProtectedResponse(value, label, path = '$') {
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => assertProtectedResponse(item, label, `${path}[${index}]`));
+    return;
+  }
+  if (value === null || typeof value !== 'object') return;
+  const forbidden = new Set([
+    'password', 'passwordhash', 'refreshtokenhash', 'authsessionversion',
+    'refreshtokenexpiresat', 'failedloginattempts', 'lockeduntil',
+    'passwordchangedat', 'lastloginat', 'accesstoken', 'refreshtoken',
+  ]);
+  const relations = new Set([
+    'usuario', 'usuarioCaptura', 'usuarioRegistraPago', 'usuarioRegistra',
+    'usuarioLibera', 'usuarioValidaSalida',
+  ]);
+  for (const [key, item] of Object.entries(value)) {
+    const next = `${path}.${key}`;
+    assert(!forbidden.has(key.toLowerCase().replace(/[^a-z0-9]/g, '')),
+      `${label}: campo prohibido en ${next}`);
+    if (relations.has(key) && item && typeof item === 'object') {
+      assert(Object.keys(item).every((field) => ['idUsuario', 'nombreUsuario'].includes(field)),
+        `${label}: identidad contiene propiedades no autorizadas en ${next}`);
+      assert(Number.isInteger(item.idUsuario) && item.idUsuario > 0,
+        `${label}: identidad sin ID en ${next}`);
+    }
+    assertProtectedResponse(item, label, next);
+  }
+}
+
+async function assertProtectedGet(actor, path, requireIdentity) {
+  const response = await authGet(actor, path);
+  assert(response.status === 200, `${path}: HTTP ${response.status}`);
+  const payload = await parseResponse(response);
+  assertProtectedResponse(payload, path);
+  if (requireIdentity) {
+    const user = requireIdentity(payload);
+    assert(user && typeof user.nombreUsuario === 'string' && user.nombreUsuario.length > 0,
+      `${path}: identidad completa ausente`);
+  }
+  return payload;
+}
+
 function getSetCookies(headers) {
   if (typeof headers.getSetCookie === 'function') {
     return headers.getSetCookie();
@@ -95,7 +138,7 @@ async function login(email, password, label) {
 
   assert(
     response.status >= 200 && response.status < 300,
-    `${label}: login HTTP ${response.status}: ${JSON.stringify(payload)}`,
+    `${label}: login HTTP ${response.status}`,
   );
   assert(
     typeof payload?.accessToken === 'string',
@@ -246,9 +289,10 @@ async function createInfraccion(actor, ids) {
 
   assert(
     response.status >= 200 && response.status < 300,
-    `crear infraccion: HTTP ${response.status}: ${JSON.stringify(payload)}`,
+    `crear infraccion: HTTP ${response.status}`,
   );
 
+  assertProtectedResponse(payload, 'POST infracciones');
   const idInfraccion = Number(payload?.infraccion?.idInfraccion);
   assert(Number.isInteger(idInfraccion) && idInfraccion > 0, 'Respuesta sin idInfraccion');
 
@@ -273,13 +317,14 @@ async function runRace(label, requestA, requestB) {
 
   assert(
     successes.length === 1 && conflicts.length === 1,
-    `${label}: se esperaba 1 exito y 1 conflicto; recibido ${JSON.stringify(details)}`,
+    `${label}: se esperaba 1 exito y 1 conflicto; recibido ${details.map((item) => item.status).join('/')}`,
   );
 
   console.log(
     `${label}: ${details.map((result) => result.status).join(' / ')}`,
   );
 
+  assertProtectedResponse(successes[0].payload, label);
   return successes[0].payload;
 }
 
@@ -501,8 +546,9 @@ async function postCreated(actor, endpoint, payload) {
   const result = await parseResponse(response);
   assert(
     response.status === 201,
-    `${endpoint}: HTTP ${response.status}: ${JSON.stringify(result)}`,
+    `${endpoint}: HTTP ${response.status}`,
   );
+  assertProtectedResponse(result, endpoint);
   return result;
 }
 
@@ -1082,6 +1128,9 @@ async function runOperationalE2e(client, actor, ids) {
     problems.length === 0,
     `E2E: el XLSX no conserva la solventacion durante el flujo completo:\n${problems.join('\n')}`,
   );
+  await assertProtectedGet(
+    actor, `/api/pagos/no-aplica/infraccion/${idInfraccion}`, (body) => body.usuarioRegistra,
+  );
   console.log('FLUJO_EXPEDIENTE_E2E_OK');
 }
 
@@ -1362,7 +1411,8 @@ async function main() {
       folioLineaCaptura: `LC-POST-SALIDA-${suffix}`,
       conceptos: [{ claveConcepto: 'CONCURRENCY', monto: '25.00' }],
     });
-    await parseResponse(paymentAfterExit);
+    const paymentAfterExitBody = await parseResponse(paymentAfterExit);
+    assertProtectedResponse(paymentAfterExitBody, 'pago posterior a salida');
     assert(
       paymentAfterExit.status === 201,
       `pago posterior a la salida: HTTP ${paymentAfterExit.status}`,
@@ -1392,6 +1442,20 @@ async function main() {
       'El pago posterior debe registrar movimiento y auditoria y conservar la entrega',
     );
     console.log('Pago posterior a la salida conserva VEHICULO_ENTREGADO');
+
+    await assertProtectedGet(actorA, `/api/infracciones/${idInfraccion}`, (body) => body.usuarioCaptura);
+    await assertProtectedGet(actorA, `/api/infracciones/CONC-${suffix}/flujo`, (body) => body.infraccion.usuarioCaptura);
+    await assertProtectedGet(actorA, `/api/infracciones/${idInfraccion}/movimientos`, (body) => body[0]?.usuario);
+    await assertProtectedGet(actorA, `/api/pagos/${idPagoInfraccion}`, (body) => body.usuarioRegistraPago);
+    await assertProtectedGet(actorA, `/api/liberaciones/${idLiberacionVehiculo}`, (body) => body.usuarioLibera);
+    await assertProtectedGet(actorA, `/api/encierros/retenciones/${idRetencionVehiculo}`);
+    const manual = await createInfraccion(actorA, ids);
+    await postCreated(actorA, '/api/infracciones/movimientos', {
+      idInfraccion: manual.idInfraccion,
+      idEstatusInfraccion: ids.idEstatusInfraccion,
+      accion: 'SEC01_QA',
+    });
+    console.log('SEC01_PROYECCIONES_HTTP_OK');
 
     await runOperationalE2e(client, actorA, ids);
     await runTerritorialImportE2e(client, actorA);
