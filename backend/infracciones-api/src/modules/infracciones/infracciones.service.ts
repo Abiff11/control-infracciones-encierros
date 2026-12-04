@@ -34,7 +34,10 @@ import { LiberacionVehiculo } from '../liberaciones/entities/liberacion-vehiculo
 import { PagoInfraccion } from '../pagos/entities/pago-infraccion.entity';
 import { Usuario } from '../usuarios/entities/usuario.entity';
 import { Vehiculo } from '../vehiculos/entities/vehiculo.entity';
-import { ESTATUS_INFRACCION, type EstatusInfraccionNombre } from './constants/estatus-infraccion.constants';
+import {
+  ESTATUS_INFRACCION,
+  type EstatusInfraccionNombre,
+} from './constants/estatus-infraccion.constants';
 import { ACCION_MOVIMIENTO } from './constants/accion-movimiento.constants';
 import { CreateInfraccionCompletaDto } from './dto/create-infraccion-completa.dto';
 import { FindInfraccionesQueryDto } from './dto/find-infracciones-query.dto';
@@ -547,6 +550,7 @@ export class InfraccionesService {
       movimientos: movimientos.map((movimiento) => ({
         idInfraccionMovimiento: movimiento.idInfraccionMovimiento,
         fechaMovimiento: movimiento.fechaMovimiento.toISOString(),
+        fechaRegistro: movimiento.fechaRegistro?.toISOString() ?? null,
         estatus: movimiento.estatusInfraccion.nombreEstatus,
         usuario: movimiento.usuario.nombreUsuario,
         observaciones: movimiento.observaciones,
@@ -567,7 +571,7 @@ export class InfraccionesService {
   ): Promise<InfraccionMovimiento[]> {
     await this.findByIdOrFail(idInfraccion);
 
-    return this.infraccionMovimientosRepository.find({
+    const movimientos = await this.infraccionMovimientosRepository.find({
       where: {
         infraccion: { idInfraccion },
       },
@@ -579,6 +583,11 @@ export class InfraccionesService {
         fechaMovimiento: 'ASC',
       },
     });
+    return movimientos.map((movimiento) => ({
+      ...movimiento,
+      fechaMovimiento:
+        movimiento.fechaMovimientoInstante ?? movimiento.fechaMovimiento,
+    }));
   }
 
   async getResumenPorEstatus(): Promise<
@@ -686,10 +695,9 @@ export class InfraccionesService {
 
       if (
         tipoProcedimiento.requiereNumParteInformativo &&
-        ![
-          DOCUMENTO_PARTE_INFORMATIVO,
-          DOCUMENTO_FOLIO_LIBERACION,
-        ].includes(tipoDocumentoReferencia)
+        ![DOCUMENTO_PARTE_INFORMATIVO, DOCUMENTO_FOLIO_LIBERACION].includes(
+          tipoDocumentoReferencia,
+        )
       ) {
         throw new BadRequestException(
           'El tipo de documento de referencia es obligatorio para el tipo seleccionado',
@@ -711,15 +719,14 @@ export class InfraccionesService {
         );
       }
 
-      finalFolioInfraccion =
-        esVehiculoSinInfraccion
-          ? resolveVehiculoSinInfraccionFolio(
-              tipoDocumentoReferencia,
-              normalizedNumParteInformativo.replace(/^FL-/i, ''),
-            )
-          : !tipoProcedimiento.requiereFolioInfraccion &&
-              tipoProcedimiento.requiereNumParteInformativo
-            ? `PI-${normalizeParteInformativoFolio(normalizedNumParteInformativo)}`
+      finalFolioInfraccion = esVehiculoSinInfraccion
+        ? resolveVehiculoSinInfraccionFolio(
+            tipoDocumentoReferencia,
+            normalizedNumParteInformativo.replace(/^FL-/i, ''),
+          )
+        : !tipoProcedimiento.requiereFolioInfraccion &&
+            tipoProcedimiento.requiereNumParteInformativo
+          ? `PI-${normalizeParteInformativoFolio(normalizedNumParteInformativo)}`
           : normalizedFolioInfraccion;
 
       if (finalFolioInfraccion.length === 0) {
@@ -845,6 +852,7 @@ export class InfraccionesService {
         ),
       );
 
+      const capturaEn = new Date();
       await movimientoRepo.save(
         movimientoRepo.create({
           infraccion: savedInfraccion,
@@ -852,7 +860,8 @@ export class InfraccionesService {
           usuario: usuarioCaptura,
           accion: ACCION_MOVIMIENTO.INFRACCION_CAPTURADA,
           observaciones: 'Infraccion capturada',
-          fechaMovimiento: new Date(),
+          fechaMovimiento: capturaEn,
+          fechaMovimientoInstante: capturaEn,
         }),
       );
 
@@ -913,6 +922,7 @@ export class InfraccionesService {
     const repository =
       manager?.getRepository(InfraccionMovimiento) ??
       this.infraccionMovimientosRepository;
+    const fechaMovimiento = normalizeDate(params.fechaMovimiento);
     const movimiento = repository.create({
       infraccion: { idInfraccion: params.idInfraccion } as Infraccion,
       estatusInfraccion: {
@@ -921,7 +931,8 @@ export class InfraccionesService {
       usuario: { idUsuario: params.idUsuario } as Usuario,
       accion: params.accion,
       observaciones: params.observaciones ?? null,
-      fechaMovimiento: normalizeDate(params.fechaMovimiento),
+      fechaMovimiento,
+      fechaMovimientoInstante: fechaMovimiento,
     });
 
     return repository.save(movimiento);

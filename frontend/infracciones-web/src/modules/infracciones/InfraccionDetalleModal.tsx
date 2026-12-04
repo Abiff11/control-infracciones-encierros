@@ -8,6 +8,7 @@ import { getEstadoVisualDetalle } from './estado-visual-infraccion';
 import { Timeline } from '../../components/ui/Timeline';
 import {
   formatCurrencyMxn,
+  formatAuditDateTime,
   formatDate,
   formatDateTime,
   formatEmptyValue,
@@ -570,25 +571,34 @@ export function InfraccionDetalleModal({
           ) : null}
 
           {safeActiveTab === 'movimientos' ? (
-            <DetailSection title="Movimientos" description="Linea de tiempo del expediente.">
+            <DetailSection title="Movimientos" description="Historial del expediente. Las horas se muestran en horario de Oaxaca.">
               <Timeline
-                items={data.movimientos.map((movimiento, index) => ({
-                  id: `${movimiento.fechaMovimiento}-${index}`,
-                  title: formatDateTime(movimiento.fechaMovimiento),
-                  meta: <StatusBadge value={movimiento.estatus} compact />,
-                  description: (
-                    <DetailFieldGrid
-                      columns={3}
-                      items={[
-                        { label: 'Accion', value: formatEmptyValue(movimiento.accion) },
-                        { label: 'Usuario', value: formatEmptyValue(movimiento.usuario) },
-                        {
-                          label: 'Observaciones',
-                          value: formatEmptyValue(movimiento.observaciones),
-                        },
-                      ]}
-                    />
-                  ),
+                items={[...data.movimientos]
+                  .sort((a, b) => Date.parse(a.fechaRegistro ?? a.fechaMovimiento) -
+                    Date.parse(b.fechaRegistro ?? b.fechaMovimiento) ||
+                    a.idInfraccionMovimiento - b.idInfraccionMovimiento)
+                  .map((movimiento) => ({
+                    id: String(movimiento.idInfraccionMovimiento),
+                    title: movimiento.fechaRegistro
+                      ? 'Registro: ' + formatAuditDateTime(movimiento.fechaRegistro)
+                      : 'Operación: ' + formatAuditDateTime(movimiento.fechaMovimiento),
+                    meta: <StatusBadge value={movimiento.estatus} compact />,
+                    description: (
+                      <DetailFieldGrid
+                        columns={3}
+                        items={[
+                          { label: 'Acción', value: formatEmptyValue(movimiento.accion) },
+                          { label: 'Usuario', value: formatEmptyValue(movimiento.usuario) },
+                          movimiento.fechaRegistro
+                            ? { label: 'Fecha de la operación', value: formatAuditDateTime(movimiento.fechaMovimiento) }
+                            : { label: 'Hora de registro', value: 'No consta para este movimiento histórico' },
+                          {
+                            label: 'Observaciones',
+                            value: formatEmptyValue(movimiento.observaciones),
+                          },
+                        ]}
+                      />
+                    ),
                 }))}
               />
             </DetailSection>

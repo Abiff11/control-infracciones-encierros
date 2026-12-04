@@ -588,6 +588,7 @@ export class EncierrosService {
             ? 'Salida anticipada con diferencias de cotejo pendientes; pago/liberacion electronica pendientes.'
             : 'Salida anticipada con autorizacion documental; pago/liberacion electronica pendientes.',
         fechaMovimiento: fechaSalida,
+        fechaMovimientoInstante: fechaSalida,
       }));
 
       const auditoriaRepository = manager.getRepository(Auditoria);

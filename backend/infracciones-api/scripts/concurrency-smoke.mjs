@@ -1317,6 +1317,39 @@ async function main() {
       'id',
     );
 
+    const { rows: movimientosAuditados } = await client.query(
+      `SELECT accion, fecha_registro, fecha_movimiento_instante, id_usuario
+       FROM infraccion_movimiento
+       WHERE id_infraccion = $1
+         AND accion IN ('PAGO_REGISTRADO', 'LIBERACION_GENERADA', 'VEHICULO_ENTREGADO')
+       ORDER BY id_infraccion_movimiento`,
+      [idInfraccion],
+    );
+    assert(
+      isDeepStrictEqual(movimientosAuditados.map((row) => row.accion), [
+        'PAGO_REGISTRADO', 'LIBERACION_GENERADA', 'VEHICULO_ENTREGADO',
+      ]),
+      'Pago, liberación y salida deben generar un movimiento independiente',
+    );
+    assert(
+      movimientosAuditados.every((row, index, rows) =>
+        row.fecha_registro instanceof Date &&
+        row.fecha_movimiento_instante instanceof Date &&
+        Number(row.id_usuario) > 0 &&
+        (index === 0 || rows[index - 1].fecha_registro < row.fecha_registro)),
+      'Cada operación debe conservar el usuario, su instante operativo y su propia hora de registro',
+    );
+    const detalleBitacora = await authGet(actorA, `/api/infracciones/${idInfraccion}/detalle`);
+    const bitacoraBody = await parseResponse(detalleBitacora);
+    assert(detalleBitacora.ok && Array.isArray(bitacoraBody.movimientos), 'No se pudo consultar la bitácora');
+    for (const row of movimientosAuditados) {
+      const evento = bitacoraBody.movimientos.find((movimiento) => movimiento.accion === row.accion);
+      assert(evento?.fechaRegistro === row.fecha_registro.toISOString() &&
+        evento?.fechaMovimiento === row.fecha_movimiento_instante.toISOString(),
+        'La API debe devolver ambos instantes sin cambiar el día ni la hora');
+    }
+    console.log('Bitácora de pago, liberación y salida: usuario e instantes independientes verificados');
+
     const statusResult = await client.query(
       `
         SELECT e.nombre_estatus
