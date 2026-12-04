@@ -94,6 +94,98 @@ describe('EncierrosService registrarRetencion', () => {
     expect(registrar).toHaveBeenCalledWith(expect.objectContaining({ idUsuario: 9 }), manager);
   });
 
+  describe('Atomicidad de retencion y huellas', () => {
+    const params = {
+      idUsuarioRegistra: 25,
+      idInfraccion: 11,
+      idEncierro: 7,
+      recibidoPor: 'Operador QA',
+      fechaIngreso: '2026-12-04T09:00:00-06:00',
+    };
+
+    function fixture() {
+      const outside = createRepositoryMock();
+      outside.findOne.mockResolvedValue(null);
+      const repo = createRepositoryMock();
+      const retencion = Object.assign(new RetencionVehiculo(), {
+        idRetencionVehiculo: 81,
+      });
+      repo.save.mockResolvedValue(retencion);
+      const manager = { getRepository: jest.fn(() => repo) };
+      const dataSource = {
+        transaction: jest.fn(
+          (fn: (m: typeof manager) => Promise<RetencionVehiculo>) => fn(manager),
+        ),
+      };
+      const infraccionesService = {
+        findByIdOrFail: jest.fn().mockResolvedValue({
+          tipoProcedimiento: { permiteRetencion: true },
+          estatusInfraccion: { idEstatusInfraccion: 3 },
+        }),
+        registrarMovimiento: jest.fn().mockResolvedValue({}),
+      };
+      const registrar = jest.fn().mockResolvedValue({});
+      const service = new EncierrosService(
+        dataSource as never,
+        outside as never,
+        outside as never,
+        outside as never,
+        { registrar } as never,
+        infraccionesService as never,
+      );
+      return {
+        service, outside, repo, retencion, manager, dataSource,
+        infraccionesService, registrar,
+      };
+    }
+
+    it('comparte manager y actor en retencion, movimiento y auditoria', async () => {
+      const f = fixture();
+      await expect(f.service.registrarRetencion(params)).resolves.toBe(f.retencion);
+      expect(f.dataSource.transaction).toHaveBeenCalledTimes(1);
+      expect(f.manager.getRepository).toHaveBeenCalledWith(RetencionVehiculo);
+      expect(f.repo.save).toHaveBeenCalledTimes(1);
+      expect(f.infraccionesService.registrarMovimiento).toHaveBeenCalledWith({
+        idInfraccion: 11,
+        idEstatusInfraccion: 3,
+        idUsuario: 25,
+        accion: 'INGRESO_ENCIERRO_REGISTRADO',
+        fechaMovimiento: new Date(params.fechaIngreso),
+      }, f.manager);
+      expect(f.registrar).toHaveBeenCalledWith({
+        idUsuario: 25,
+        accion: 'INGRESO_ENCIERRO_REGISTRADO',
+        entidad: 'retencion_vehiculo',
+        entidadId: 81,
+        despuesJson: { idInfraccion: 11, idEncierro: 7 },
+      }, f.manager);
+      expect(f.outside.save).not.toHaveBeenCalled();
+    });
+
+    it('propaga el fallo de auditoria sin guardar fuera de la transaccion', async () => {
+      const f = fixture();
+      f.registrar.mockRejectedValue(new Error('Auditoria QA no disponible'));
+      await expect(f.service.registrarRetencion(params)).rejects.toThrow(
+        'Auditoria QA no disponible',
+      );
+      expect(f.repo.save).toHaveBeenCalledTimes(1);
+      expect(f.infraccionesService.registrarMovimiento).toHaveBeenCalledTimes(1);
+      expect(f.outside.save).not.toHaveBeenCalled();
+    });
+
+    it('no registra auditoria si falla la escritura del movimiento', async () => {
+      const f = fixture();
+      f.infraccionesService.registrarMovimiento.mockRejectedValue(
+        new Error('Movimiento QA no guardado'),
+      );
+      await expect(f.service.registrarRetencion(params)).rejects.toThrow(
+        'Movimiento QA no guardado',
+      );
+      expect(f.registrar).not.toHaveBeenCalled();
+      expect(f.outside.save).not.toHaveBeenCalled();
+    });
+  });
+
   it('rechaza una segunda retencion para la misma infraccion', async () => {
     const encierrosRepository = createRepositoryMock();
     const retencionesRepository = createRepositoryMock();
