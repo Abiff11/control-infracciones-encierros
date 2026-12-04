@@ -2,16 +2,29 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 
 import { CatalogosService } from './catalogos.service';
 
-type RepositoryMock<T extends object = Record<string, unknown>> = {
+type CatalogQuery = jest.Mock<Promise<unknown[]>, [string, unknown[]?]>;
+
+type MockTransactionManager = {
+  withRepository: () => RepositoryMock;
+  query: CatalogQuery;
+};
+
+type TransactionCallback = (manager: MockTransactionManager) => unknown;
+
+type RepositoryMock = {
   find: jest.Mock;
   findOne: jest.Mock;
   findOneBy: jest.Mock;
   create: jest.Mock;
   save: jest.Mock;
-} & Partial<T>;
+  getId: jest.Mock<number, []>;
+  metadata: { tableName: string };
+  query: CatalogQuery;
+  manager: { transaction: jest.Mock<unknown, [TransactionCallback]> };
+};
 
 function createRepositoryMock(): RepositoryMock {
-  const repo = {
+  const repo: RepositoryMock = {
     find: jest.fn(),
     findOne: jest.fn(),
     findOneBy: jest.fn(),
@@ -19,9 +32,14 @@ function createRepositoryMock(): RepositoryMock {
     save: jest.fn((value: Record<string, unknown>) => Promise.resolve(value)),
     getId: jest.fn(() => 3),
     metadata: { tableName: 'tipo_procedimiento' },
-    query: jest.fn().mockResolvedValue([]),
-    manager: { transaction: jest.fn((fn: (m: object) => unknown) =>
-      fn({ withRepository: () => repo, query: repo.query })) },
+    query: jest.fn<Promise<unknown[]>, [string, unknown[]?]>(() =>
+      Promise.resolve([]),
+    ),
+    manager: {
+      transaction: jest.fn<unknown, [TransactionCallback]>((callback) =>
+        callback({ withRepository: () => repo, query: repo.query }),
+      ),
+    },
   };
   return repo;
 }
@@ -63,8 +81,10 @@ describe('CatalogosService tipo procedimiento', () => {
       activo: true,
     }, 9);
 
-    expect((repository as ReturnType<typeof createRepositoryMock> & { query: jest.Mock }).query)
-      .toHaveBeenCalledWith(expect.stringContaining('INSERT INTO auditoria'), [9, 'CATALOGO_CREADO', 'tipo_procedimiento', '3', null]);
+    expect(repository.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO auditoria'),
+      [9, 'CATALOGO_CREADO', 'tipo_procedimiento', '3', null],
+    );
     expect(repository.create).toHaveBeenCalledWith(
       expect.objectContaining({
         claveTipoProcedimiento: 'INFRACCION_SIN_RETENCION',
