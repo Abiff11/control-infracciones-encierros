@@ -17,6 +17,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RoleAuthGuard } from '../auth/guards/role-auth.guard';
 import { GenerarLiberacionDto } from './dto/generar-liberacion.dto';
+import { toLiberacionPublica } from '../infracciones/infracciones-response.mapper';
 import { LiberacionesService } from './liberaciones.service';
 
 @ApiTags('liberaciones')
@@ -29,29 +30,35 @@ export class LiberacionesController {
 
   @Get('infraccion/:idInfraccion')
   @ApiOperation({ summary: 'Listar liberaciones por infracción' })
-  findByInfraccion(@Param('idInfraccion', ParseIntPipe) idInfraccion: number) {
-    return this.liberacionesService.findByInfraccion(idInfraccion);
+  async findByInfraccion(@Param('idInfraccion', ParseIntPipe) idInfraccion: number) {
+    const liberaciones =
+      await this.liberacionesService.findByInfraccion(idInfraccion);
+    return liberaciones.map(toLiberacionPublica);
   }
 
   @Get(':idLiberacionVehiculo')
   @ApiOperation({ summary: 'Obtener liberación por id' })
-  findById(
+  async findById(
     @Param('idLiberacionVehiculo', ParseIntPipe) idLiberacionVehiculo: number,
   ) {
-    return this.liberacionesService.findByIdOrFail(idLiberacionVehiculo);
+    return toLiberacionPublica(
+      await this.liberacionesService.findByIdOrFail(idLiberacionVehiculo),
+    );
   }
 
   @Roles(...RELEASE_ROLES)
   @Post()
   @InfraccionWriteLock('body.idInfraccion')
   @ApiOperation({ summary: 'Generar liberación vehicular' })
-  generarLiberacion(
+  async generarLiberacion(
     @Body() generarLiberacionDto: GenerarLiberacionDto,
     @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.liberacionesService.generarLiberacion({
-      ...generarLiberacionDto,
-      idUsuarioLibera: currentUser.idUsuario,
-    });
+    return toLiberacionPublica(
+      await this.liberacionesService.generarLiberacion({
+        ...generarLiberacionDto,
+        idUsuarioLibera: currentUser.idUsuario,
+      }),
+    );
   }
 }

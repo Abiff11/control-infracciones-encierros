@@ -148,7 +148,7 @@ export function toSolventacionPublica(solventacion: SolventacionSinPago) {
   };
 }
 
-function toLiberacionPublica(liberacion: LiberacionVehiculo) {
+export function toLiberacionPublica(liberacion: LiberacionVehiculo) {
   return {
     idLiberacionVehiculo: liberacion.idLiberacionVehiculo,
     infraccion: relation(liberacion.infraccion, toInfraccionPublica),

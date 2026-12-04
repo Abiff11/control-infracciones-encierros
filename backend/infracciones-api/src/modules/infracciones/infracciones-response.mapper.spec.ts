@@ -13,6 +13,7 @@ import {
   toInfraccionPublica,
   toMovimientoPublico,
   toPagoPublico,
+  toLiberacionPublica,
   toSolventacionPublica,
 } from './infracciones-response.mapper';
 import { redactOperationalSensitiveDataForConsulta } from './infracciones.visibility';
@@ -247,5 +248,39 @@ describe('Proyecciones HTTP de pagos y solventaciones', () => {
     expect(result.fechaSolventacion).toBe(instante.toISOString());
     expect(result.motivo).toBe('Motivo QA');
     expect(JSON.stringify(result)).not.toContain('authSessionVersion');
+  });
+});
+
+describe('Proyecciones HTTP de liberaciones', () => {
+  it('protege al responsable, la infraccion y las operaciones vinculadas', () => {
+    const liberacion = buildFlujo().liberaciones[0];
+    liberacion.folioLiberacion = 'QA-LIB';
+    liberacion.nombreRecibeLiberacion = null;
+    const result = toLiberacionPublica(liberacion);
+    expect(result.usuarioLibera).toStrictEqual(identidad);
+    expect(result.infraccion?.usuarioCaptura).toStrictEqual(identidad);
+    expect(result.pagoInfraccion?.usuarioRegistraPago).toStrictEqual(identidad);
+    expect(result.solventacionSinPago?.usuarioRegistra).toStrictEqual(identidad);
+    expect(result.folioLiberacion).toBe('QA-LIB');
+    expect(result.fechaLiberacion).toBe(instante.toISOString());
+    expect(result.nombreRecibeLiberacion).toBeNull();
+    expect(JSON.stringify(result)).not.toContain('authSessionVersion');
+  });
+
+  it('conserva los nulos y omite relaciones no cargadas en listados', () => {
+    const liberacion = Object.assign(new LiberacionVehiculo(), {
+      idLiberacionVehiculo: 40,
+      pagoInfraccion: null,
+      solventacionSinPago: null,
+    });
+    const result = toLiberacionPublica(liberacion);
+    expect(result.usuarioLibera).toBeUndefined();
+    expect(result.pagoInfraccion).toBeNull();
+    expect(result.solventacionSinPago).toBeNull();
+    expect(JSON.parse(JSON.stringify(result))).toStrictEqual({
+      idLiberacionVehiculo: 40,
+      pagoInfraccion: null,
+      solventacionSinPago: null,
+    });
   });
 });
