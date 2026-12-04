@@ -48,6 +48,11 @@ import {
 import { InfraccionesListService } from './infracciones-list.service';
 import { InfraccionesExcelReportService } from './infracciones-excel-report.service';
 import { InfraccionesReportesService } from './infracciones-reportes.service';
+import {
+  toFlujoPublico,
+  toInfraccionPublica,
+  toMovimientoPublico,
+} from './infracciones-response.mapper';
 import { InfraccionesService } from './infracciones.service';
 import { redactOperationalSensitiveDataForConsulta } from './infracciones.visibility';
 
@@ -136,8 +141,9 @@ export class InfraccionesController {
     @Param('folioInfraccion') folioInfraccion: string,
     @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    const response =
-      await this.infraccionesService.findFlujoByInfraccion(folioInfraccion);
+    const response = toFlujoPublico(
+      await this.infraccionesService.findFlujoByInfraccion(folioInfraccion),
+    );
 
     if (currentUser.rol?.nombreRol === 'CONSULTA') {
       return redactOperationalSensitiveDataForConsulta(response);
@@ -178,8 +184,12 @@ export class InfraccionesController {
 
   @Get(':idInfraccion/movimientos')
   @ApiOperation({ summary: 'Listar movimientos de una infracción' })
-  findMovimientos(@Param('idInfraccion', ParseIntPipe) idInfraccion: number) {
-    return this.infraccionesService.findMovimientosByInfraccion(idInfraccion);
+  async findMovimientos(
+    @Param('idInfraccion', ParseIntPipe) idInfraccion: number,
+  ) {
+    const movimientos =
+      await this.infraccionesService.findMovimientosByInfraccion(idInfraccion);
+    return movimientos.map((movimiento) => toMovimientoPublico(movimiento));
   }
 
   @Get(':idInfraccion/motivos')
@@ -194,8 +204,9 @@ export class InfraccionesController {
     @Param('idInfraccion', ParseIntPipe) idInfraccion: number,
     @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    const response =
-      await this.infraccionesService.findByIdOrFail(idInfraccion);
+    const response = toInfraccionPublica(
+      await this.infraccionesService.findByIdOrFail(idInfraccion),
+    );
 
     if (currentUser.rol?.nombreRol === 'CONSULTA') {
       return redactOperationalSensitiveDataForConsulta(response);
@@ -207,13 +218,15 @@ export class InfraccionesController {
   @Roles(...CAPTURE_ROLES)
   @Post()
   @ApiOperation({ summary: 'Crear captura completa de infracción' })
-  crearInfraccionCompleta(
+  async crearInfraccionCompleta(
     @Body() createInfraccionCompletaDto: CreateInfraccionCompletaDto,
     @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.infraccionesService.crearInfraccionCompleta(
-      createInfraccionCompletaDto,
-      currentUser.idUsuario,
+    return toFlujoPublico(
+      await this.infraccionesService.crearInfraccionCompleta(
+        createInfraccionCompletaDto,
+        currentUser.idUsuario,
+      ),
     );
   }
 
@@ -295,14 +308,15 @@ export class InfraccionesController {
   @Roles(...WRITE_ROLES)
   @Post('movimientos')
   @ApiOperation({ summary: 'Registrar movimiento de infracción' })
-  registrarMovimiento(
+  async registrarMovimiento(
     @Body() registrarMovimientoDto: RegistrarMovimientoDto,
     @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.infraccionesService.registrarMovimiento({
+    const movimiento = await this.infraccionesService.registrarMovimiento({
       ...registrarMovimientoDto,
       idUsuario: currentUser.idUsuario,
     });
+    return toMovimientoPublico(movimiento, currentUser);
   }
 
   private withVersion(

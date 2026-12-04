@@ -74,7 +74,25 @@ const infracciones = {
     idInfraccion: 15,
     vehiculo: { placas: 'ABC1234', serie: 'SERIE-PRUEBA' },
   }),
-  crearInfraccionCompleta: jest.fn().mockResolvedValue({ idInfraccion: 15 }),
+  crearInfraccionCompleta: jest.fn().mockResolvedValue({
+    infraccion: {
+      idInfraccion: 15,
+      folioInfraccion: 'QA-15',
+      usuarioCaptura: {
+        idUsuario: 25,
+        nombreUsuario: 'Usuario QA',
+        passwordHash: 'sintetico',
+        refreshTokenHash: 'sintetico',
+        authSessionVersion: 1,
+      },
+    },
+    motivos: [],
+    pagos: [],
+    liberaciones: [],
+    retenciones: [],
+    salidas: [],
+    movimientos: [],
+  }),
 };
 const pagos = {
   findByInfraccion: jest.fn().mockResolvedValue([]),
@@ -376,8 +394,22 @@ describe('RBAC HTTP: siete roles y rutas operativas críticas', () => {
           }
 
           const isAllowed = escenario.allowed.includes(role);
-          await call.expect(isAllowed ? escenario.successStatus : 403);
+          const response = await call.expect(
+            isAllowed ? escenario.successStatus : 403,
+          );
           expect(escenario.handler).toHaveBeenCalledTimes(isAllowed ? 1 : 0);
+          if (
+            isAllowed &&
+            escenario.handler === infracciones.crearInfraccionCompleta
+          ) {
+            const body = response.body as {
+              infraccion: { usuarioCaptura: unknown };
+            };
+            expect(body.infraccion.usuarioCaptura).toStrictEqual({
+              idUsuario: 25,
+              nombreUsuario: 'Usuario QA',
+            });
+          }
         });
       }
     });
