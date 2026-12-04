@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { InfraccionDetalleResponse } from "../../types/infracciones.types";
@@ -193,5 +193,38 @@ describe("InfraccionDetalleModal estado visual", () => {
     expect(screen.getByText("Liberado, pendiente de salida", {
       selector: ".detail-hero-status .status-badge",
     })).toBeInTheDocument();
+  });
+});
+
+describe("Fecha de los movimientos del expediente", () => {
+  const movimiento = {
+    idInfraccionMovimiento: 123,
+    fechaMovimiento: "2026-12-03T17:00:00.000Z",
+    estatus: "PAGADA",
+    usuario: "Usuaria de prueba",
+    observaciones: null,
+    accion: "PAGO_REGISTRADO",
+  };
+
+  it("distingue el instante de registro y la fecha operativa en hora de Oaxaca", () => {
+    renderDetalle(createDetalle({
+      movimientos: [{ ...movimiento, fechaRegistro: "2026-12-04T01:30:45.000Z" }],
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "Movimientos" }));
+    expect(screen.getByText(/Registro: 03\/12\/2026,? 19:30:45/)).toBeInTheDocument();
+    expect(screen.getByText("Fecha de la operación")).toBeInTheDocument();
+    expect(screen.getByText(/03\/12\/2026,? 11:00:00/)).toBeInTheDocument();
+    expect(screen.getByText("Usuaria de prueba")).toBeInTheDocument();
+    expect(screen.getByText("Pago registrado")).toBeInTheDocument();
+  });
+
+  it("mantiene la fecha operativa anterior sin simular una hora histórica de registro", () => {
+    renderDetalle(createDetalle({
+      movimientos: [{ ...movimiento, fechaRegistro: null }],
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "Movimientos" }));
+    expect(screen.getByText(/Operación: 03\/12\/2026,? 11:00:00/)).toBeInTheDocument();
+    expect(screen.getByText("No consta para este movimiento histórico")).toBeInTheDocument();
+    expect(screen.queryByText(/^Registro:/)).not.toBeInTheDocument();
   });
 });

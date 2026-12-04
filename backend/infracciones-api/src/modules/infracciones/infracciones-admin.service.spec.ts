@@ -44,6 +44,7 @@ function buildCore(observaciones = 'antes') {
 function createHarness() {
   let updated = false;
   const query = jest.fn((sql: string) => {
+    if (sql.includes('INSERT INTO infraccion_movimiento')) return Promise.resolve([{ id: 91 }]);
     if (
       sql.includes('FROM infracciones i') &&
       sql.includes('INNER JOIN infractor inf')

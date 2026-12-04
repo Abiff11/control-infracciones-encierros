@@ -282,19 +282,70 @@ async function assertRejected(runner, sql, params, code, constraint) {
   }
 }
 
+async function assertMovementAuditMigration(runner) {
+  const { AddMovementAuditInstants2040000000000 } = require(
+    '../dist/database/migrations/2040000000000-AddMovementAuditInstants'
+  );
+  const migration = new AddMovementAuditInstants2040000000000();
+
+  await runner.startTransaction();
+  try {
+    // Las tablas temporales aíslan una copia mínima del esquema anterior.
+    await runner.query(`
+      CREATE TEMP TABLE infraccion_movimiento (fecha_movimiento timestamp NOT NULL);
+      CREATE TEMP TABLE auditoria (created_at timestamptz NOT NULL DEFAULT now());
+      INSERT INTO infraccion_movimiento VALUES (timestamp '2026-12-03 19:30:45');
+      INSERT INTO auditoria VALUES (timestamptz '2026-12-04 01:30:45+00');
+      SET LOCAL TIME ZONE 'Asia/Tokyo';
+    `);
+    await migration.up(runner);
+
+    const [historico] = await runner.query(`
+      SELECT fecha_movimiento = timestamp '2026-12-03 19:30:45' AS intacta,
+        fecha_movimiento_instante, fecha_registro
+      FROM infraccion_movimiento
+    `);
+    assert.deepEqual(historico, {
+      intacta: true,
+      fecha_movimiento_instante: null,
+      fecha_registro: null,
+    });
+    const [audit] = await runner.query('SELECT created_at FROM auditoria');
+    assert.equal(audit.created_at.toISOString(), '2026-12-04T01:30:45.000Z');
+    const [nuevo] = await runner.query(`
+      INSERT INTO infraccion_movimiento (fecha_movimiento, fecha_movimiento_instante)
+      VALUES (timestamp '2026-12-03 19:30:45', timestamptz '2026-12-03 19:30:45-06')
+      RETURNING fecha_movimiento_instante, fecha_registro
+    `);
+    assert.equal(nuevo.fecha_movimiento_instante.toISOString(), '2026-12-04T01:30:45.000Z');
+    assert.ok(nuevo.fecha_registro instanceof Date);
+    await assert.rejects(migration.down(runner), /eliminaría fechas registradas/);
+    console.log('Bitácora: migración conserva el historial y bloquea la pérdida de instantes nuevos');
+  } finally {
+    await runner.rollbackTransaction();
+  }
+}
+
 async function assertMovementAndAudit(runner, fixture, paymentId) {
+  // Diferenciar el inicio de la transacción del instante de cada escritura.
+  const [{ inicio }] = await runner.query('SELECT transaction_timestamp() AS inicio');
+  await runner.query('SELECT pg_sleep(0.025)');
   const [movement] = await runner.query(
     `INSERT INTO infraccion_movimiento
-      (id_infraccion, id_estatus_infraccion, id_usuario, accion, fecha_movimiento)
-      SELECT $1, id_estatus_infraccion, $2, 'PAGO_REGISTRADO', now()
+      (id_infraccion, id_estatus_infraccion, id_usuario, accion, fecha_movimiento, fecha_movimiento_instante)
+      SELECT $1, id_estatus_infraccion, $2, 'PAGO_REGISTRADO',
+        timestamp '2026-11-24 08:00:00', timestamptz '2026-11-24 08:00:00-06'
       FROM estatus_infraccion WHERE nombre_estatus = 'PAGADA'
-      RETURNING id_infraccion, accion`,
+      RETURNING id_infraccion, accion, fecha_registro,
+        fecha_movimiento_instante AT TIME ZONE 'UTC' = timestamp '2026-11-24 14:00:00' AS conserva_instante`,
     [fixture.id_infraccion, fixture.id_usuario],
   );
-  assert.deepEqual(movement, {
-    id_infraccion: fixture.id_infraccion,
-    accion: 'PAGO_REGISTRADO',
-  });
+  assert.equal(movement.id_infraccion, fixture.id_infraccion);
+  assert.equal(movement.accion, 'PAGO_REGISTRADO');
+  assert.equal(movement.conserva_instante, true);
+  assert.ok(movement.fecha_registro instanceof Date);
+  assert.ok(movement.fecha_registro > inicio, 'El movimiento no debe heredar la hora de inicio de transacción');
+  await runner.query('SELECT pg_sleep(0.025)');
 
   const payload = {
     idPagoInfraccion: paymentId,
@@ -303,13 +354,15 @@ async function assertMovementAndAudit(runner, fixture, paymentId) {
   const [audit] = await runner.query(
     `INSERT INTO auditoria (id_usuario, accion, entidad, entidad_id, despues_json)
       VALUES ($1, 'PAGO_REGISTRADO', 'pagos', $2, $3)
-      RETURNING entidad_id, despues_json`,
+      RETURNING entidad_id, despues_json, created_at`,
     [fixture.id_usuario, String(paymentId), payload],
   );
   assert.deepEqual(audit, {
     entidad_id: String(paymentId),
     despues_json: payload,
+    created_at: audit.created_at,
   });
+  assert.ok(audit.created_at > movement.fecha_registro, 'La auditoría debe usar la hora de su propia escritura');
 }
 
 async function assertDelegacionBehavior(runner, fixtures) {
@@ -1063,6 +1116,7 @@ async function main() {
     await assertMultiregionalHistory(runner);
     await assertTerritorialMigration(runner);
     await assertProductionLegacyTerritorialMigration(runner);
+    await assertMovementAuditMigration(runner);
     await assertDatabaseBehavior(runner);
     await assertSchema(dataSource, runner);
   } finally {

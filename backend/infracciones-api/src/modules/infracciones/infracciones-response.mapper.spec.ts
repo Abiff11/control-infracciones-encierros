@@ -214,6 +214,101 @@ describe('Proyecciones HTTP de infracciones', () => {
   });
 });
 
+describe('Fechas publicas de bitacora', () => {
+  const operacion = new Date('2026-12-04T09:30:45-06:00');
+  const registro = new Date('2026-12-04T09:31:02.123-06:00');
+
+  it('prioriza el instante real y conserva por separado la fecha de registro', () => {
+    const movimiento = buildFlujo().movimientos[0];
+    const fechaAnterior = new Date('2026-12-04T09:30:45.000Z');
+    movimiento.fechaMovimiento = fechaAnterior;
+    movimiento.fechaMovimientoInstante = operacion;
+    movimiento.fechaRegistro = registro;
+    Object.freeze(movimiento);
+
+    const result = toMovimientoPublico(movimiento);
+
+    expect(result.fechaMovimiento).toBe('2026-12-04T15:30:45.000Z');
+    expect(result.fechaMovimientoInstante).toBe('2026-12-04T15:30:45.000Z');
+    expect(result.fechaRegistro).toBe('2026-12-04T15:31:02.123Z');
+    expect(result.usuario).toStrictEqual(identidad);
+    expect(movimiento.fechaMovimiento).toBe(fechaAnterior);
+    expect(movimiento.fechaRegistro).toBe(registro);
+  });
+
+  it('conserva la fecha historica sin inventar instantes ni registros', () => {
+    const movimiento = buildFlujo().movimientos[0];
+    movimiento.fechaMovimientoInstante = null;
+    movimiento.fechaRegistro = null;
+
+    const result = toMovimientoPublico(movimiento);
+
+    expect(result.fechaMovimiento).toBe(instante.toISOString());
+    expect(result.fechaMovimientoInstante).toBeNull();
+    expect(result.fechaRegistro).toBeNull();
+  });
+
+  it('serializa como nulos los campos temporales no devueltos por el repositorio', () => {
+    const movimiento = buildFlujo().movimientos[0];
+    const result = toMovimientoPublico(movimiento);
+
+    expect(result.fechaMovimientoInstante).toBeNull();
+    expect(result.fechaRegistro).toBeNull();
+    expect(JSON.stringify(result)).toContain('"fechaMovimientoInstante":null');
+    expect(JSON.stringify(result)).toContain('"fechaRegistro":null');
+  });
+
+  it('mantiene las dos fechas independientes cuando solo existe fecha de registro', () => {
+    const movimiento = buildFlujo().movimientos[0];
+    movimiento.fechaMovimientoInstante = null;
+    movimiento.fechaRegistro = registro;
+
+    const result = toMovimientoPublico(movimiento);
+
+    expect(result.fechaMovimiento).toBe(instante.toISOString());
+    expect(result.fechaMovimientoInstante).toBeNull();
+    expect(result.fechaRegistro).toBe(registro.toISOString());
+  });
+
+  it('preserva las fechas en el flujo y en la proyeccion CONSULTA sin ampliar al usuario', () => {
+    const flujo = buildFlujo();
+    flujo.movimientos[0].fechaMovimientoInstante = operacion;
+    flujo.movimientos[0].fechaRegistro = registro;
+
+    const publico = toFlujoPublico(flujo);
+    const consulta = redactOperationalSensitiveDataForConsulta(publico);
+
+    for (const result of [publico, consulta]) {
+      expect(result.movimientos[0].fechaMovimientoInstante).toBe(
+        operacion.toISOString(),
+      );
+      expect(result.movimientos[0].fechaRegistro).toBe(registro.toISOString());
+      expect(result.movimientos[0].usuario).toStrictEqual(identidad);
+      expect(JSON.stringify(result.movimientos[0])).not.toContain('passwordHash');
+      expect(JSON.stringify(result.movimientos[0])).not.toContain('refreshTokenHash');
+    }
+  });
+
+  it('preserva fechas y actor autenticado en la respuesta de movimiento manual', () => {
+    const movimiento = Object.assign(new InfraccionMovimiento(), {
+      idInfraccionMovimiento: 71,
+      usuario: Object.assign(new Usuario(), { idUsuario: 7 }),
+      fechaMovimiento: operacion,
+      fechaMovimientoInstante: operacion,
+      fechaRegistro: registro,
+    });
+    const actor = buildUsuario();
+    const result = toMovimientoPublico(movimiento, actor);
+
+    expect(result.usuario).toStrictEqual(identidad);
+    expect(result.fechaMovimiento).toBe(operacion.toISOString());
+    expect(result.fechaMovimientoInstante).toBe(operacion.toISOString());
+    expect(result.fechaRegistro).toBe(registro.toISOString());
+    expect(JSON.stringify(result)).not.toContain('passwordHash');
+    expect(JSON.stringify(result)).not.toContain('refreshTokenHash');
+  });
+});
+
 describe('Proyecciones HTTP de pagos y solventaciones', () => {
   it('preserva conceptos, orden y montos sin exponer el usuario ni relaciones inversas', () => {
     const flujo = buildFlujo();

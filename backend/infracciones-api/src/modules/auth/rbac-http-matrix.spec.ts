@@ -89,6 +89,14 @@ const movimientoOperativo = {
   idInfraccionMovimiento: 12,
   usuario: usuarioOperativo,
   fechaMovimiento: new Date('2026-12-04T15:00:00.000Z'),
+  fechaMovimientoInstante: new Date('2026-12-04T15:00:00.000Z'),
+  fechaRegistro: new Date('2026-12-04T15:00:02.123Z'),
+};
+const retencionOperativa = {
+  idRetencionVehiculo: 5,
+  infraccion: infraccionOperativa,
+  fechaIngreso: new Date('2026-12-04T15:00:00.000Z'),
+  recibidoPor: 'Responsable',
 };
 const flujoOperativo = {
   infraccion: infraccionOperativa,
@@ -108,6 +116,7 @@ function assertOperativeUsers(value: unknown): void {
   if (value === null || typeof value !== 'object') return;
   for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
     if ([
+      'password', 'accesstoken', 'refreshtoken',
       'passwordhash', 'refreshtokenhash', 'authsessionversion',
       'refreshtokenexpiresat', 'failedloginattempts', 'lockeduntil',
       'passwordchangedat', 'lastloginat',
@@ -136,7 +145,8 @@ const encierros = {
     meta: { page: 1, limit: 20, total: 0 },
   }),
   resolverObservacion: jest.fn().mockResolvedValue({ idObservacion: 21 }),
-  registrarRetencion: jest.fn().mockResolvedValue({ idRetencionVehiculo: 5 }),
+  registrarRetencion: jest.fn().mockResolvedValue(retencionOperativa),
+  findRetencionByIdOrFail: jest.fn().mockResolvedValue(retencionOperativa),
   registrarSalida: jest.fn().mockResolvedValue({
     idSalidaVehiculo: 6,
     usuarioValidaSalida: usuarioOperativo,
@@ -153,6 +163,10 @@ const infracciones = {
   findFlujoByInfraccion: jest.fn().mockResolvedValue(flujoOperativo),
   findMovimientosByInfraccion: jest.fn().mockResolvedValue([movimientoOperativo]),
   registrarMovimiento: jest.fn().mockResolvedValue(movimientoOperativo),
+  registrarMovimientoManual: jest.fn().mockResolvedValue({
+    ...movimientoOperativo,
+    usuario: { ...usuarioOperativo, idUsuario: 99, nombreUsuario: 'Otro QA' },
+  }),
   findDetalleCompletoByInfraccion: jest.fn().mockResolvedValue({
     idInfraccion: 15,
     vehiculo: { placas: 'ABC1234', serie: 'SERIE-PRUEBA' },
@@ -216,6 +230,7 @@ const escenarios: RoleScenario[] = [
     ['/pagos/8', pagos.findByIdOrFail],
     ['/pagos/no-aplica/infraccion/15', pagos.findNoAplicaByInfraccion],
     ['/liberaciones/9', liberaciones.findByIdOrFail],
+    ['/encierros/retenciones/5', encierros.findRetencionByIdOrFail],
   ] as const).map(([path, handler]): RoleScenario => ({
     label: 'proteccion de credenciales ' + path,
     method: 'get',
@@ -230,7 +245,7 @@ const escenarios: RoleScenario[] = [
     path: '/infracciones/movimientos',
     allowed: [ROLES.ADMIN],
     successStatus: 201,
-    handler: infracciones.registrarMovimiento,
+    handler: infracciones.registrarMovimientoManual,
     body: { idInfraccion: 15, idEstatusInfraccion: 1, accion: 'QA' },
   },
   {
@@ -520,6 +535,41 @@ describe('RBAC HTTP: siete roles y rutas operativas críticas', () => {
           );
           expect(escenario.handler).toHaveBeenCalledTimes(isAllowed ? 1 : 0);
           if (isAllowed) assertOperativeUsers(response.body as unknown);
+          if (escenario.handler === infracciones.registrarMovimientoManual) {
+            expect(infracciones.registrarMovimiento).not.toHaveBeenCalled();
+            if (isAllowed) {
+              expect(infracciones.registrarMovimientoManual).toHaveBeenCalledWith(
+                expect.objectContaining({
+                  idInfraccion: 15,
+                  idEstatusInfraccion: 1,
+                  accion: 'QA',
+                  idUsuario: 25,
+                }),
+              );
+              expect(response.body).toMatchObject({
+                usuario: { idUsuario: 25, nombreUsuario: 'Usuario QA' },
+                fechaMovimiento: '2026-12-04T15:00:00.000Z',
+                fechaMovimientoInstante: '2026-12-04T15:00:00.000Z',
+                fechaRegistro: '2026-12-04T15:00:02.123Z',
+              });
+            }
+          }
+          if (isAllowed && escenario.handler === encierros.registrarRetencion) {
+            expect(encierros.registrarRetencion).toHaveBeenCalledWith(
+              expect.objectContaining({
+                idInfraccion: 15,
+                idEncierro: 2,
+                recibidoPor: 'Responsable',
+                idUsuarioRegistra: 25,
+              }),
+            );
+            expect(response.body).toMatchObject({
+              idRetencionVehiculo: 5,
+              infraccion: {
+                usuarioCaptura: { idUsuario: 25, nombreUsuario: 'Usuario QA' },
+              },
+            });
+          }
           if (
             isAllowed &&
             escenario.handler === infracciones.crearInfraccionCompleta
@@ -536,6 +586,42 @@ describe('RBAC HTTP: siete roles y rutas operativas críticas', () => {
       }
     });
   }
+
+  describe('Identidad del actor en escrituras de bitacora', () => {
+    it('rechaza un idUsuario enviado en el movimiento manual', async () => {
+      jest.clearAllMocks();
+      await request(app.getHttpServer())
+        .post('/infracciones/movimientos')
+        .set('x-test-role', ROLES.ADMIN)
+        .send({
+          idInfraccion: 15,
+          idEstatusInfraccion: 1,
+          accion: 'QA',
+          idUsuario: 999,
+        })
+        .expect(400);
+      expect(infracciones.registrarMovimientoManual).not.toHaveBeenCalled();
+      expect(infracciones.registrarMovimiento).not.toHaveBeenCalled();
+    });
+
+    it.each([ROLES.ADMIN, ROLES.INFRACCIONES, ROLES.OPERADOR])(
+      'rechaza un idUsuarioRegistra enviado en la retencion por %s',
+      async (role) => {
+        jest.clearAllMocks();
+        await request(app.getHttpServer())
+          .post('/encierros/retenciones')
+          .set('x-test-role', role)
+          .send({
+            idInfraccion: 15,
+            idEncierro: 2,
+            recibidoPor: 'Responsable',
+            idUsuarioRegistra: 999,
+          })
+          .expect(400);
+        expect(encierros.registrarRetencion).not.toHaveBeenCalled();
+      },
+    );
+  });
 
   describe('POST /infracciones: validación de captura incompleta', () => {
     const captura = {

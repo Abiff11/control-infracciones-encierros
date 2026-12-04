@@ -48,6 +48,8 @@ export interface InfraccionDetalleSalidaDto {
 export interface InfraccionDetalleMovimientoDto {
   idInfraccionMovimiento: number;
   fechaMovimiento: string;
+  fechaMovimientoInstante: string | null;
+  fechaRegistro: string | null;
   estatus: string;
   usuario: string;
   observaciones: string | null;

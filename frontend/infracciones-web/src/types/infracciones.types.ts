@@ -153,6 +153,8 @@ export interface InfraccionDetalleSalida {
 export interface InfraccionDetalleMovimiento {
   idInfraccionMovimiento: number;
   fechaMovimiento: string;
+  fechaMovimientoInstante?: string | null;
+  fechaRegistro?: string | null;
   estatus: string;
   usuario: string;
   observaciones: string | null;

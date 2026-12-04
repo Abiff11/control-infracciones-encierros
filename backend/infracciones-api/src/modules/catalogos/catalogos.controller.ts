@@ -1,3 +1,5 @@
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { LoginResponseUsuarioDto } from '../auth/dto/login-response.dto';
 import {
   Body,
   Controller,
@@ -102,8 +104,10 @@ export class CatalogosController {
   @Post('sexos')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Crear sexo' })
-  createSexo(@Body() dto: CreateSexoDto) {
-    return this.catalogosService.createSexo(dto);
+  createSexo(@Body() dto: CreateSexoDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
+  ) {
+    return this.catalogosService.createSexo(dto, currentUser.idUsuario);
   }
 
   @UseGuards(JwtAuthGuard, RoleAuthGuard)
@@ -114,8 +118,9 @@ export class CatalogosController {
   updateSexo(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CreateSexoDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.catalogosService.updateSexo(id, dto);
+    return this.catalogosService.updateSexo(id, dto, currentUser.idUsuario);
   }
 
   @Get('servicios')
@@ -129,8 +134,10 @@ export class CatalogosController {
   @Post('servicios')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Crear servicio' })
-  createServicio(@Body() dto: CreateServicioDto) {
-    return this.catalogosService.createServicio(dto);
+  createServicio(@Body() dto: CreateServicioDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
+  ) {
+    return this.catalogosService.createServicio(dto, currentUser.idUsuario);
   }
 
   @UseGuards(JwtAuthGuard, RoleAuthGuard)
@@ -141,8 +148,9 @@ export class CatalogosController {
   updateServicio(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CreateServicioDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.catalogosService.updateServicio(id, dto);
+    return this.catalogosService.updateServicio(id, dto, currentUser.idUsuario);
   }
 
   @Get('clases-vehiculo')
@@ -156,8 +164,10 @@ export class CatalogosController {
   @Post('clases-vehiculo')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Crear clase de vehiculo' })
-  createClaseVehiculo(@Body() dto: CreateClaseVehiculoDto) {
-    return this.catalogosService.createClaseVehiculo(dto);
+  createClaseVehiculo(@Body() dto: CreateClaseVehiculoDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
+  ) {
+    return this.catalogosService.createClaseVehiculo(dto, currentUser.idUsuario);
   }
 
   @UseGuards(JwtAuthGuard, RoleAuthGuard)
@@ -168,8 +178,9 @@ export class CatalogosController {
   updateClaseVehiculo(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CreateClaseVehiculoDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.catalogosService.updateClaseVehiculo(id, dto);
+    return this.catalogosService.updateClaseVehiculo(id, dto, currentUser.idUsuario);
   }
 
   @Get('marcas-vehiculo')
@@ -183,8 +194,10 @@ export class CatalogosController {
   @Post('marcas-vehiculo')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Crear marca de vehiculo' })
-  createMarcaVehiculo(@Body() dto: CreateMarcaVehiculoDto) {
-    return this.catalogosService.createMarcaVehiculo(dto);
+  createMarcaVehiculo(@Body() dto: CreateMarcaVehiculoDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
+  ) {
+    return this.catalogosService.createMarcaVehiculo(dto, currentUser.idUsuario);
   }
 
   @UseGuards(JwtAuthGuard, RoleAuthGuard)
@@ -195,8 +208,9 @@ export class CatalogosController {
   updateMarcaVehiculo(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CreateMarcaVehiculoDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.catalogosService.updateMarcaVehiculo(id, dto);
+    return this.catalogosService.updateMarcaVehiculo(id, dto, currentUser.idUsuario);
   }
 
   @Get('lineas-vehiculo')
@@ -210,8 +224,10 @@ export class CatalogosController {
   @Post('lineas-vehiculo')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Crear linea de vehiculo' })
-  createLineaVehiculo(@Body() dto: CreateLineaVehiculoDto) {
-    return this.catalogosService.createLineaVehiculo(dto);
+  createLineaVehiculo(@Body() dto: CreateLineaVehiculoDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
+  ) {
+    return this.catalogosService.createLineaVehiculo(dto, currentUser.idUsuario);
   }
 
   @UseGuards(JwtAuthGuard, RoleAuthGuard)
@@ -222,8 +238,9 @@ export class CatalogosController {
   updateLineaVehiculo(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CreateLineaVehiculoDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.catalogosService.updateLineaVehiculo(id, dto);
+    return this.catalogosService.updateLineaVehiculo(id, dto, currentUser.idUsuario);
   }
 
   @Get('tipos-procedimiento')
@@ -237,8 +254,10 @@ export class CatalogosController {
   @Post('tipos-procedimiento')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Crear tipo de procedimiento' })
-  createTipoProcedimiento(@Body() dto: CreateTipoProcedimientoDto) {
-    return this.catalogosService.createTipoProcedimiento(dto);
+  createTipoProcedimiento(@Body() dto: CreateTipoProcedimientoDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
+  ) {
+    return this.catalogosService.createTipoProcedimiento(dto, currentUser.idUsuario);
   }
 
   @UseGuards(JwtAuthGuard, RoleAuthGuard)
@@ -249,8 +268,9 @@ export class CatalogosController {
   updateTipoProcedimiento(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateTipoProcedimientoDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.catalogosService.updateTipoProcedimiento(id, dto);
+    return this.catalogosService.updateTipoProcedimiento(id, dto, currentUser.idUsuario);
   }
 
   @Get('operativos')
@@ -264,8 +284,10 @@ export class CatalogosController {
   @Post('operativos')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Crear operativo' })
-  createOperativo(@Body() dto: CreateOperativoDto) {
-    return this.catalogosService.createOperativo(dto);
+  createOperativo(@Body() dto: CreateOperativoDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
+  ) {
+    return this.catalogosService.createOperativo(dto, currentUser.idUsuario);
   }
 
   @UseGuards(JwtAuthGuard, RoleAuthGuard)
@@ -276,8 +298,9 @@ export class CatalogosController {
   updateOperativo(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CreateOperativoDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.catalogosService.updateOperativo(id, dto);
+    return this.catalogosService.updateOperativo(id, dto, currentUser.idUsuario);
   }
 
   @Get('estatus-infraccion')
@@ -291,8 +314,10 @@ export class CatalogosController {
   @Post('estatus-infraccion')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Crear estatus de infraccion' })
-  createEstatusInfraccion(@Body() dto: CreateEstatusInfraccionDto) {
-    return this.catalogosService.createEstatusInfraccion(dto);
+  createEstatusInfraccion(@Body() dto: CreateEstatusInfraccionDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
+  ) {
+    return this.catalogosService.createEstatusInfraccion(dto, currentUser.idUsuario);
   }
 
   @UseGuards(JwtAuthGuard, RoleAuthGuard)
@@ -303,8 +328,9 @@ export class CatalogosController {
   updateEstatusInfraccion(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CreateEstatusInfraccionDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.catalogosService.updateEstatusInfraccion(id, dto);
+    return this.catalogosService.updateEstatusInfraccion(id, dto, currentUser.idUsuario);
   }
 
   @Get('motivos')
@@ -318,8 +344,10 @@ export class CatalogosController {
   @Post('motivos')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Crear motivo' })
-  createMotivo(@Body() dto: CreateMotivoDto) {
-    return this.catalogosService.createMotivo(dto);
+  createMotivo(@Body() dto: CreateMotivoDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
+  ) {
+    return this.catalogosService.createMotivo(dto, currentUser.idUsuario);
   }
 
   @UseGuards(JwtAuthGuard, RoleAuthGuard)
@@ -330,8 +358,9 @@ export class CatalogosController {
   updateMotivo(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CreateMotivoDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.catalogosService.updateMotivo(id, dto);
+    return this.catalogosService.updateMotivo(id, dto, currentUser.idUsuario);
   }
 
   @Get('encierros')
@@ -345,8 +374,10 @@ export class CatalogosController {
   @Post('encierros')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Crear encierro' })
-  createEncierro(@Body() dto: CreateEncierroDto) {
-    return this.catalogosService.createEncierro(dto);
+  createEncierro(@Body() dto: CreateEncierroDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
+  ) {
+    return this.catalogosService.createEncierro(dto, currentUser.idUsuario);
   }
 
   @UseGuards(JwtAuthGuard, RoleAuthGuard)
@@ -357,8 +388,9 @@ export class CatalogosController {
   updateEncierro(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CreateEncierroDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
   ) {
-    return this.catalogosService.updateEncierro(id, dto);
+    return this.catalogosService.updateEncierro(id, dto, currentUser.idUsuario);
   }
 
   @Get('roles')

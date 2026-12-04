@@ -233,7 +233,12 @@ export function toMovimientoPublico(
     usuario: relation(actor ?? movimiento.usuario, toUsuarioPublico),
     accion: movimiento.accion,
     observaciones: movimiento.observaciones,
-    fechaMovimiento: fecha(movimiento.fechaMovimiento),
+    // El instante con zona horaria tiene prioridad; los historicos conservan su fecha.
+    fechaMovimiento: fecha(
+      movimiento.fechaMovimientoInstante ?? movimiento.fechaMovimiento,
+    ),
+    fechaMovimientoInstante: fecha(movimiento.fechaMovimientoInstante) ?? null,
+    fechaRegistro: fecha(movimiento.fechaRegistro) ?? null,
   };
 }
 
