@@ -23,7 +23,12 @@ export class Usuario {
   @Column({ name: 'email', type: 'varchar', length: 100, unique: true })
   email!: string;
 
-  @Column({ name: 'password_hash', type: 'varchar', length: 255 })
+  @Column({
+    name: 'password_hash',
+    type: 'varchar',
+    length: 255,
+    select: false,
+  })
   passwordHash!: string;
 
   @Column({ name: 'activo', type: 'boolean', default: true })
@@ -37,6 +42,7 @@ export class Usuario {
     type: 'varchar',
     length: 255,
     nullable: true,
+    select: false,
   })
   refreshTokenHash!: string | null;
 
