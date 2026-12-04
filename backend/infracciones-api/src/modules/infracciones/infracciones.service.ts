@@ -550,7 +550,11 @@ export class InfraccionesService {
       })),
       movimientos: movimientos.map((movimiento) => ({
         idInfraccionMovimiento: movimiento.idInfraccionMovimiento,
-        fechaMovimiento: movimiento.fechaMovimiento.toISOString(),
+        fechaMovimiento: (
+          movimiento.fechaMovimientoInstante ?? movimiento.fechaMovimiento
+        ).toISOString(),
+        fechaMovimientoInstante:
+          movimiento.fechaMovimientoInstante?.toISOString() ?? null,
         fechaRegistro: movimiento.fechaRegistro?.toISOString() ?? null,
         estatus: movimiento.estatusInfraccion.nombreEstatus,
         usuario: movimiento.usuario.nombreUsuario,
