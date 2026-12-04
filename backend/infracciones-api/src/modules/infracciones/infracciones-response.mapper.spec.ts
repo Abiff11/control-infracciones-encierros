@@ -14,6 +14,8 @@ import {
   toMovimientoPublico,
   toPagoPublico,
   toLiberacionPublica,
+  toRetencionPublica,
+  toSalidaPublica,
   toSolventacionPublica,
 } from './infracciones-response.mapper';
 import { redactOperationalSensitiveDataForConsulta } from './infracciones.visibility';
@@ -282,5 +284,46 @@ describe('Proyecciones HTTP de liberaciones', () => {
       pagoInfraccion: null,
       solventacionSinPago: null,
     });
+  });
+});
+
+describe('Proyecciones HTTP de encierros y salidas', () => {
+  it('protege relaciones de una retencion y conserva los datos de ingreso', () => {
+    const retencion = buildFlujo().retenciones[0];
+    retencion.folioResguardo = 'QA-RESGUARDO';
+    retencion.estadoIngreso = null;
+    const result = toRetencionPublica(retencion);
+    expect(result.infraccion?.usuarioCaptura).toStrictEqual(identidad);
+    expect(result.fechaIngreso).toBe(instante.toISOString());
+    expect(result.folioResguardo).toBe('QA-RESGUARDO');
+    expect(result.estadoIngreso).toBeNull();
+    expect(JSON.stringify(result)).not.toContain('passwordHash');
+  });
+
+  it('protege la salida y sus relaciones sin modificar los datos de cotejo', () => {
+    const salida = buildFlujo().salidas[0];
+    const result = toSalidaPublica(salida);
+    expect(result.usuarioValidaSalida).toStrictEqual(identidad);
+    expect(result.retencionVehiculo?.infraccion?.usuarioCaptura).toStrictEqual(
+      identidad,
+    );
+    expect(result.liberacionVehiculo?.usuarioLibera).toStrictEqual(identidad);
+    expect(result.modalidadSalida).toBe('ANTICIPADA');
+    expect(result.datosVehiculoCotejados?.serie).toBe('QA-SERIE');
+    expect(JSON.stringify(result)).not.toContain('authSessionVersion');
+  });
+
+  it('representa al actor autenticado en la respuesta de escritura parcial', () => {
+    const salida = Object.assign(new SalidaVehiculo(), {
+      idSalidaVehiculo: 60,
+      usuarioValidaSalida: Object.assign(new Usuario(), { idUsuario: 7 }),
+      liberacionVehiculo: null,
+      fechaSalida: instante,
+    });
+    const result = toSalidaPublica(salida, identidad);
+    expect(result.usuarioValidaSalida).toStrictEqual(identidad);
+    expect(result.liberacionVehiculo).toBeNull();
+    expect(result.retencionVehiculo).toBeUndefined();
+    expect(result.fechaSalida).toBe(instante.toISOString());
   });
 });

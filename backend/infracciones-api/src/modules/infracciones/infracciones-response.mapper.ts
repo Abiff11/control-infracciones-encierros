@@ -166,7 +166,7 @@ export function toLiberacionPublica(liberacion: LiberacionVehiculo) {
   };
 }
 
-function toRetencionPublica(retencion: RetencionVehiculo) {
+export function toRetencionPublica(retencion: RetencionVehiculo) {
   return {
     idRetencionVehiculo: retencion.idRetencionVehiculo,
     infraccion: relation(retencion.infraccion, toInfraccionPublica),
@@ -182,12 +182,15 @@ function toRetencionPublica(retencion: RetencionVehiculo) {
   };
 }
 
-function toSalidaPublica(salida: SalidaVehiculo) {
+export function toSalidaPublica(
+  salida: SalidaVehiculo,
+  actor?: UsuarioPublicoDto,
+) {
   return {
     idSalidaVehiculo: salida.idSalidaVehiculo,
     retencionVehiculo: relation(salida.retencionVehiculo, toRetencionPublica),
     liberacionVehiculo: relation(salida.liberacionVehiculo, toLiberacionPublica),
-    usuarioValidaSalida: relation(salida.usuarioValidaSalida, toUsuarioPublico),
+    usuarioValidaSalida: relation(actor ?? salida.usuarioValidaSalida, toUsuarioPublico),
     fechaSalida: fecha(salida.fechaSalida),
     validadoPor: salida.validadoPor,
     personaRecibeVehiculo: salida.personaRecibeVehiculo,
@@ -247,7 +250,7 @@ export function toFlujoPublico(flujo: InfraccionFlujoResponseDto) {
     pagos: flujo.pagos.map(toPagoPublico),
     liberaciones: flujo.liberaciones.map(toLiberacionPublica),
     retenciones: flujo.retenciones.map(toRetencionPublica),
-    salidas: flujo.salidas.map(toSalidaPublica),
+    salidas: flujo.salidas.map((salida) => toSalidaPublica(salida)),
     movimientos: flujo.movimientos.map((movimiento) =>
       toMovimientoPublico(movimiento),
     ),
