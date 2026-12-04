@@ -215,6 +215,7 @@ describe("Fecha de los movimientos del expediente", () => {
     expect(screen.getByText("Fecha de la operación")).toBeInTheDocument();
     expect(screen.getByText(/03\/12\/2026,? 11:00:00/)).toBeInTheDocument();
     expect(screen.getByText("Usuaria de prueba")).toBeInTheDocument();
+    expect(screen.getByText("Pago registrado")).toBeInTheDocument();
   });
 
   it("mantiene la fecha operativa anterior sin simular una hora histórica de registro", () => {

@@ -1,3 +1,4 @@
+import { registrarHuellaExpediente } from '../auditoria/huella-operativa';
 import {
   BadRequestException,
   Injectable,
@@ -440,6 +441,7 @@ export class InfraccionesAdminOperacionesService {
     result: AdminOperacionEliminadaResult,
     before: unknown,
   ): Promise<void> {
+    await registrarHuellaExpediente(manager, idInfraccion, audit.idUsuario, `OPERACION_${result.tipo}_ELIMINADA_ADMIN`);
     const antesJson = sanitizeAuditPayload({
       motivoEliminacion: dto.motivoEliminacion,
       operacion: result.tipo,

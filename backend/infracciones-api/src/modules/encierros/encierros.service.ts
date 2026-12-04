@@ -1,3 +1,4 @@
+import { registrarHuellaExpediente } from '../auditoria/huella-operativa';
 import {
   BadRequestException,
   ConflictException,
@@ -71,6 +72,7 @@ interface ObservacionPendienteRow {
 
 interface RegistrarRetencionParams {
   idInfraccion: number;
+  idUsuarioRegistra: number;
   idEncierro: number;
   recibidoPor: string;
   fechaIngreso?: string | Date;
@@ -328,17 +330,34 @@ export class EncierrosService {
       );
     }
 
-    const retencion = this.retencionesRepository.create({
-      infraccion: { idInfraccion: params.idInfraccion },
-      encierro: { idEncierro: params.idEncierro },
-      fechaIngreso: normalizeDate(params.fechaIngreso),
-      recibidoPor: params.recibidoPor,
-      folioResguardo: params.folioResguardo ?? null,
-      observacionesIngreso: params.observacionesIngreso ?? null,
-      estadoIngreso: params.estadoIngreso ?? null,
+    const fechaIngreso = normalizeDate(params.fechaIngreso);
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(RetencionVehiculo);
+      const retencion = await repo.save(repo.create({
+        infraccion: { idInfraccion: params.idInfraccion },
+        encierro: { idEncierro: params.idEncierro },
+        fechaIngreso,
+        recibidoPor: params.recibidoPor,
+        folioResguardo: params.folioResguardo ?? null,
+        observacionesIngreso: params.observacionesIngreso ?? null,
+        estadoIngreso: params.estadoIngreso ?? null,
+      }));
+      await this.infraccionesService.registrarMovimiento({
+        idInfraccion: params.idInfraccion,
+        idEstatusInfraccion: infraccion.estatusInfraccion.idEstatusInfraccion,
+        idUsuario: params.idUsuarioRegistra,
+        accion: ACCION_MOVIMIENTO.INGRESO_ENCIERRO_REGISTRADO,
+        fechaMovimiento: fechaIngreso,
+      }, manager);
+      await this.auditoriaService.registrar({
+        idUsuario: params.idUsuarioRegistra,
+        accion: ACCION_MOVIMIENTO.INGRESO_ENCIERRO_REGISTRADO,
+        entidad: 'retencion_vehiculo',
+        entidadId: retencion.idRetencionVehiculo,
+        despuesJson: { idInfraccion: params.idInfraccion, idEncierro: params.idEncierro },
+      }, manager);
+      return retencion;
     });
-
-    return this.retencionesRepository.save(retencion);
   }
 
   async registrarSalida(
@@ -892,6 +911,9 @@ export class EncierrosService {
         throw new ConflictException('No fue posible completar la resolucion.');
       }
 
+      await registrarHuellaExpediente(manager, Number(observacion.idInfraccion),
+        params.idUsuarioResuelve, params.decision === 'CORREGIR'
+          ? 'OBSERVACION_EXPEDIENTE_CORREGIDA' : 'OBSERVACION_EXPEDIENTE_RECHAZADA');
       const auditoriaRepository = manager.getRepository(Auditoria);
       await auditoriaRepository.save(auditoriaRepository.create({
         idUsuario: params.idUsuarioResuelve,

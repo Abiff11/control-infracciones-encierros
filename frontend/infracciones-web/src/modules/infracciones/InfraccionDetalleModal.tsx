@@ -27,6 +27,23 @@ interface InfraccionDetalleModalProps {
   onClose: () => void;
 }
 
+const etiquetasMovimiento: Readonly<Record<string, string>> = Object.freeze({
+  INFRACCION_CAPTURADA: 'Captura de infracción',
+  INFRACCION_IMPORTADA: 'Infracción importada',
+  INGRESO_ENCIERRO_REGISTRADO: 'Ingreso a encierro',
+  PAGO_REGISTRADO: 'Pago registrado',
+  NO_APLICA_PAGO: 'Solventación sin pago',
+  LIBERACION_GENERADA: 'Liberación generada',
+  VEHICULO_ENTREGADO: 'Salida vehicular',
+  OBSERVACION_EXPEDIENTE_CORREGIDA: 'Observación corregida',
+  OBSERVACION_EXPEDIENTE_RECHAZADA: 'Observación rechazada',
+  INFRACCION_EDITADA_ADMIN: 'Expediente editado por administración',
+  OPERACION_PAGO_ELIMINADA_ADMIN: 'Pago retirado por administración',
+  OPERACION_LIBERACION_ELIMINADA_ADMIN: 'Liberación retirada por administración',
+  OPERACION_SALIDA_ELIMINADA_ADMIN: 'Salida retirada por administración',
+  OPERACION_RETENCION_ELIMINADA_ADMIN: 'Ingreso retirado por administración',
+});
+
 type DetailTab =
   | 'resumen'
   | 'infractor'
@@ -587,7 +604,8 @@ export function InfraccionDetalleModal({
                       <DetailFieldGrid
                         columns={3}
                         items={[
-                          { label: 'Acción', value: formatEmptyValue(movimiento.accion) },
+                          { label: 'Acción', value: Object.hasOwn(etiquetasMovimiento, movimiento.accion)
+                            ? etiquetasMovimiento[movimiento.accion] : formatEmptyValue(movimiento.accion) },
                           { label: 'Usuario', value: formatEmptyValue(movimiento.usuario) },
                           movimiento.fechaRegistro
                             ? { label: 'Fecha de la operación', value: formatAuditDateTime(movimiento.fechaMovimiento) }

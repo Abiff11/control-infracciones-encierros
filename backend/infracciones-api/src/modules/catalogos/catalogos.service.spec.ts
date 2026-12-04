@@ -11,13 +11,19 @@ type RepositoryMock<T extends object = Record<string, unknown>> = {
 } & Partial<T>;
 
 function createRepositoryMock(): RepositoryMock {
-  return {
+  const repo = {
     find: jest.fn(),
     findOne: jest.fn(),
     findOneBy: jest.fn(),
     create: jest.fn((value: Record<string, unknown>) => value),
     save: jest.fn((value: Record<string, unknown>) => Promise.resolve(value)),
+    getId: jest.fn(() => 3),
+    metadata: { tableName: 'tipo_procedimiento' },
+    query: jest.fn().mockResolvedValue([]),
+    manager: { transaction: jest.fn((fn: (m: object) => unknown) =>
+      fn({ withRepository: () => repo, query: repo.query })) },
   };
+  return repo;
 }
 
 function createService(tiposProcedimientoRepository: RepositoryMock) {
@@ -55,8 +61,10 @@ describe('CatalogosService tipo procedimiento', () => {
       requiereMotivos: true,
       permiteRetencion: false,
       activo: true,
-    });
+    }, 9);
 
+    expect((repository as ReturnType<typeof createRepositoryMock> & { query: jest.Mock }).query)
+      .toHaveBeenCalledWith(expect.stringContaining('INSERT INTO auditoria'), [9, 'CATALOGO_CREADO', 'tipo_procedimiento', '3', null]);
     expect(repository.create).toHaveBeenCalledWith(
       expect.objectContaining({
         claveTipoProcedimiento: 'INFRACCION_SIN_RETENCION',
@@ -87,7 +95,7 @@ describe('CatalogosService tipo procedimiento', () => {
         requiereMotivos: true,
         permiteRetencion: true,
         activo: true,
-      }),
+      }, 9),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
@@ -108,7 +116,7 @@ describe('CatalogosService tipo procedimiento', () => {
         requiereMotivos: true,
         permiteRetencion: true,
         activo: true,
-      }),
+      }, 9),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
@@ -139,7 +147,7 @@ describe('CatalogosService tipo procedimiento', () => {
     const result = await service.updateTipoProcedimiento(3, {
       nombreTipoProcedimiento: 'Infraccion actualizada',
       permiteRetencion: false,
-    });
+    }, 9);
 
     expect(result).toEqual(
       expect.objectContaining({
@@ -164,7 +172,7 @@ describe('CatalogosService tipo procedimiento', () => {
         requiereMotivos: false,
         permiteRetencion: false,
         activo: true,
-      }),
+      }, 9),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

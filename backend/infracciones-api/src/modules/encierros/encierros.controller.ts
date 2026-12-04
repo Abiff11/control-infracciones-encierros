@@ -104,8 +104,14 @@ export class EncierrosController {
   @Post('retenciones')
   @InfraccionWriteLock('body.idInfraccion')
   @ApiOperation({ summary: 'Registrar retención vehicular' })
-  registrarRetencion(@Body() registrarRetencionDto: RegistrarRetencionDto) {
-    return this.encierrosService.registrarRetencion(registrarRetencionDto);
+  registrarRetencion(
+    @Body() registrarRetencionDto: RegistrarRetencionDto,
+    @CurrentUser() currentUser: LoginResponseUsuarioDto,
+  ) {
+    return this.encierrosService.registrarRetencion({
+      ...registrarRetencionDto,
+      idUsuarioRegistra: currentUser.idUsuario,
+    });
   }
 
 

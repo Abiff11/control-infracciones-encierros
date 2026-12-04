@@ -184,9 +184,11 @@ function createServiceContext(
       async (
         callback: (manager: {
           getRepository: (entity: unknown) => RepositoryMock;
+          query: jest.Mock;
         }) => Promise<void>,
       ) =>
         callback({
+          query: jest.fn().mockResolvedValue([]),
           getRepository: (entity: unknown) => {
             const repository = repositories.get(entity);
 

@@ -1,3 +1,4 @@
+import { auditarEventoMinimo } from '../auditoria/huella-operativa';
 import {
   BadRequestException,
   ConflictException,
@@ -622,6 +623,7 @@ export class InfraccionesService {
   async crearInfraccionCompleta(
     dto: CreateInfraccionCompletaDto,
     idUsuarioCaptura: number,
+    idImportacion?: number,
   ): Promise<InfraccionFlujoResponseDto> {
     let finalFolioInfraccion = '';
 
@@ -853,18 +855,25 @@ export class InfraccionesService {
       );
 
       const capturaEn = new Date();
+      const accion = idImportacion === undefined
+        ? ACCION_MOVIMIENTO.INFRACCION_CAPTURADA : ACCION_MOVIMIENTO.INFRACCION_IMPORTADA;
       await movimientoRepo.save(
         movimientoRepo.create({
           infraccion: savedInfraccion,
           estatusInfraccion,
           usuario: usuarioCaptura,
-          accion: ACCION_MOVIMIENTO.INFRACCION_CAPTURADA,
-          observaciones: 'Infraccion capturada',
+          accion,
+          observaciones: idImportacion === undefined ? 'Infracción capturada' : 'Infracción importada',
           fechaMovimiento: capturaEn,
           fechaMovimientoInstante: capturaEn,
         }),
       );
 
+      await auditarEventoMinimo(manager, {
+        idUsuario: idUsuarioCaptura, accion, entidad: 'infracciones',
+        entidadId: savedInfraccion.idInfraccion,
+        detalle: idImportacion === undefined ? undefined : { idImportacion },
+      });
       return savedInfraccion.idInfraccion;
     });
 
@@ -913,6 +922,18 @@ export class InfraccionesService {
       },
       manager,
     );
+  }
+
+  async registrarMovimientoManual(params: RegistrarMovimientoParams): Promise<InfraccionMovimiento> {
+    return this.dataSource.transaction(async (manager) => {
+      const movimiento = await this.registrarMovimiento(params, manager);
+      await auditarEventoMinimo(manager, {
+        idUsuario: params.idUsuario, accion: 'MOVIMIENTO_MANUAL_REGISTRADO',
+        entidad: 'infracciones', entidadId: params.idInfraccion,
+        detalle: { idMovimiento: movimiento.idInfraccionMovimiento },
+      });
+      return movimiento;
+    });
   }
 
   async registrarMovimiento(

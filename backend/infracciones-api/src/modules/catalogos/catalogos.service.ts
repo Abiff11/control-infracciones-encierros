@@ -1,3 +1,4 @@
+import { auditarEventoMinimo } from '../auditoria/huella-operativa';
 import {
   BadRequestException,
   ConflictException,
@@ -120,11 +121,11 @@ export class CatalogosService {
     });
   }
 
-  async createSexo(dto: CreateSexoDto): Promise<Sexo> {
+  async createSexo(dto: CreateSexoDto, idUsuario: number): Promise<Sexo> {
     const nombreSexo = dto.claveSexo.trim();
     await this.throwIfExists(this.sexosRepository, { nombreSexo }, 'Sexo');
 
-    return this.sexosRepository.save(
+    return this.guardarCatalogo(this.sexosRepository, idUsuario, 'CATALOGO_CREADO', 
       this.sexosRepository.create({ nombreSexo }),
     );
   }
@@ -137,7 +138,7 @@ export class CatalogosService {
     });
   }
 
-  async createServicio(dto: CreateServicioDto): Promise<Servicio> {
+  async createServicio(dto: CreateServicioDto, idUsuario: number): Promise<Servicio> {
     const nombreServicio = dto.nombreServicio.trim();
     await this.throwIfExists(
       this.serviciosRepository,
@@ -145,7 +146,7 @@ export class CatalogosService {
       'Servicio',
     );
 
-    return this.serviciosRepository.save(
+    return this.guardarCatalogo(this.serviciosRepository, idUsuario, 'CATALOGO_CREADO', 
       this.serviciosRepository.create({ nombreServicio }),
     );
   }
@@ -158,9 +159,7 @@ export class CatalogosService {
     });
   }
 
-  async createClaseVehiculo(
-    dto: CreateClaseVehiculoDto,
-  ): Promise<ClaseVehiculo> {
+  async createClaseVehiculo(dto: CreateClaseVehiculoDto, idUsuario: number): Promise<ClaseVehiculo> {
     const nombreClaseVehiculo = dto.nombreClase.trim();
     await this.throwIfExists(
       this.clasesVehiculoRepository,
@@ -168,7 +167,7 @@ export class CatalogosService {
       'Clase vehiculo',
     );
 
-    return this.clasesVehiculoRepository.save(
+    return this.guardarCatalogo(this.clasesVehiculoRepository, idUsuario, 'CATALOGO_CREADO', 
       this.clasesVehiculoRepository.create({ nombreClaseVehiculo }),
     );
   }
@@ -181,9 +180,7 @@ export class CatalogosService {
     });
   }
 
-  async createMarcaVehiculo(
-    dto: CreateMarcaVehiculoDto,
-  ): Promise<MarcaVehiculo> {
+  async createMarcaVehiculo(dto: CreateMarcaVehiculoDto, idUsuario: number): Promise<MarcaVehiculo> {
     const nombreMarcaVehiculo = dto.nombreMarca.trim();
     await this.throwIfExists(
       this.marcasVehiculoRepository,
@@ -191,7 +188,7 @@ export class CatalogosService {
       'Marca vehiculo',
     );
 
-    return this.marcasVehiculoRepository.save(
+    return this.guardarCatalogo(this.marcasVehiculoRepository, idUsuario, 'CATALOGO_CREADO', 
       this.marcasVehiculoRepository.create({ nombreMarcaVehiculo }),
     );
   }
@@ -216,9 +213,7 @@ export class CatalogosService {
     });
   }
 
-  async createLineaVehiculo(
-    dto: CreateLineaVehiculoDto,
-  ): Promise<LineaVehiculo> {
+  async createLineaVehiculo(dto: CreateLineaVehiculoDto, idUsuario: number): Promise<LineaVehiculo> {
     const marcaVehiculo = await this.findMarcaVehiculoByIdOrFail(
       dto.idMarcaVehiculo,
     );
@@ -235,7 +230,7 @@ export class CatalogosService {
       'Linea vehiculo',
     );
 
-    return this.lineasVehiculoRepository.save(
+    return this.guardarCatalogo(this.lineasVehiculoRepository, idUsuario, 'CATALOGO_CREADO', 
       this.lineasVehiculoRepository.create({
         marcaVehiculo,
         nombreLineaVehiculo,
@@ -253,9 +248,7 @@ export class CatalogosService {
     });
   }
 
-  async createTipoProcedimiento(
-    dto: CreateTipoProcedimientoDto,
-  ): Promise<TipoProcedimiento> {
+  async createTipoProcedimiento(dto: CreateTipoProcedimientoDto, idUsuario: number): Promise<TipoProcedimiento> {
     const claveTipoProcedimiento = normalizeTipoProcedimientoClave(
       dto.claveTipoProcedimiento,
     );
@@ -277,7 +270,7 @@ export class CatalogosService {
       'Tipo procedimiento',
     );
 
-    return this.tiposProcedimientoRepository.save(
+    return this.guardarCatalogo(this.tiposProcedimientoRepository, idUsuario, 'CATALOGO_CREADO', 
       this.tiposProcedimientoRepository.create({
         claveTipoProcedimiento,
         nombreTipoProcedimiento,
@@ -299,7 +292,7 @@ export class CatalogosService {
     });
   }
 
-  async createOperativo(dto: CreateOperativoDto): Promise<Operativo> {
+  async createOperativo(dto: CreateOperativoDto, idUsuario: number): Promise<Operativo> {
     const nombreOperativo = dto.nombreOperativo.trim();
     await this.throwIfExists(
       this.operativosRepository,
@@ -307,7 +300,7 @@ export class CatalogosService {
       'Operativo',
     );
 
-    return this.operativosRepository.save(
+    return this.guardarCatalogo(this.operativosRepository, idUsuario, 'CATALOGO_CREADO', 
       this.operativosRepository.create({ nombreOperativo }),
     );
   }
@@ -320,9 +313,7 @@ export class CatalogosService {
     });
   }
 
-  async createEstatusInfraccion(
-    dto: CreateEstatusInfraccionDto,
-  ): Promise<EstatusInfraccion> {
+  async createEstatusInfraccion(dto: CreateEstatusInfraccionDto, idUsuario: number): Promise<EstatusInfraccion> {
     const nombreEstatus = dto.nombreEstatus.trim();
     await this.throwIfExists(
       this.estatusInfraccionRepository,
@@ -330,7 +321,7 @@ export class CatalogosService {
       'Estatus infraccion',
     );
 
-    return this.estatusInfraccionRepository.save(
+    return this.guardarCatalogo(this.estatusInfraccionRepository, idUsuario, 'CATALOGO_CREADO', 
       this.estatusInfraccionRepository.create({ nombreEstatus }),
     );
   }
@@ -343,7 +334,7 @@ export class CatalogosService {
     });
   }
 
-  async createMotivo(dto: CreateMotivoDto): Promise<Motivo> {
+  async createMotivo(dto: CreateMotivoDto, idUsuario: number): Promise<Motivo> {
     const nombreMotivo = dto.claveMotivo.trim();
     const descripcionMotivo = dto.descripcionMotivo?.trim() || nombreMotivo;
     await this.throwIfExists(
@@ -352,7 +343,7 @@ export class CatalogosService {
       'Motivo',
     );
 
-    return this.motivosRepository.save(
+    return this.guardarCatalogo(this.motivosRepository, idUsuario, 'CATALOGO_CREADO', 
       this.motivosRepository.create({
         nombreMotivo,
         descripcionMotivo,
@@ -368,7 +359,7 @@ export class CatalogosService {
     });
   }
 
-  async createEncierro(dto: CreateEncierroDto): Promise<Encierro> {
+  async createEncierro(dto: CreateEncierroDto, idUsuario: number): Promise<Encierro> {
     const nombreEncierro = dto.nombreEncierro.trim();
     await this.throwIfExists(
       this.encierrosRepository,
@@ -376,7 +367,7 @@ export class CatalogosService {
       'Encierro',
     );
 
-    return this.encierrosRepository.save(
+    return this.guardarCatalogo(this.encierrosRepository, idUsuario, 'CATALOGO_CREADO', 
       this.encierrosRepository.create({ nombreEncierro }),
     );
   }
@@ -398,7 +389,7 @@ export class CatalogosService {
     );
   }
 
-  async updateSexo(idSexo: number, dto: CreateSexoDto): Promise<Sexo> {
+  async updateSexo(idSexo: number, dto: CreateSexoDto, idUsuario: number): Promise<Sexo> {
     const nombreSexo = dto.claveSexo.trim();
     await this.throwIfExists(
       this.sexosRepository,
@@ -416,13 +407,11 @@ export class CatalogosService {
     );
 
     sexo.nombreSexo = nombreSexo;
-    return this.sexosRepository.save(sexo);
+    return this.guardarCatalogo(this.sexosRepository, idUsuario, 'CATALOGO_EDITADO', sexo);
   }
 
-  async updateServicio(
-    idServicio: number,
-    dto: CreateServicioDto,
-  ): Promise<Servicio> {
+  async updateServicio(idServicio: number,
+    dto: CreateServicioDto, idUsuario: number): Promise<Servicio> {
     const nombreServicio = dto.nombreServicio.trim();
     await this.throwIfExists(
       this.serviciosRepository,
@@ -440,13 +429,11 @@ export class CatalogosService {
     );
 
     servicio.nombreServicio = nombreServicio;
-    return this.serviciosRepository.save(servicio);
+    return this.guardarCatalogo(this.serviciosRepository, idUsuario, 'CATALOGO_EDITADO', servicio);
   }
 
-  async updateClaseVehiculo(
-    idClaseVehiculo: number,
-    dto: CreateClaseVehiculoDto,
-  ): Promise<ClaseVehiculo> {
+  async updateClaseVehiculo(idClaseVehiculo: number,
+    dto: CreateClaseVehiculoDto, idUsuario: number): Promise<ClaseVehiculo> {
     const nombreClaseVehiculo = dto.nombreClase.trim();
     await this.throwIfExists(
       this.clasesVehiculoRepository,
@@ -464,13 +451,11 @@ export class CatalogosService {
     );
 
     claseVehiculo.nombreClaseVehiculo = nombreClaseVehiculo;
-    return this.clasesVehiculoRepository.save(claseVehiculo);
+    return this.guardarCatalogo(this.clasesVehiculoRepository, idUsuario, 'CATALOGO_EDITADO', claseVehiculo);
   }
 
-  async updateMarcaVehiculo(
-    idMarcaVehiculo: number,
-    dto: CreateMarcaVehiculoDto,
-  ): Promise<MarcaVehiculo> {
+  async updateMarcaVehiculo(idMarcaVehiculo: number,
+    dto: CreateMarcaVehiculoDto, idUsuario: number): Promise<MarcaVehiculo> {
     const nombreMarcaVehiculo = dto.nombreMarca.trim();
     await this.throwIfExists(
       this.marcasVehiculoRepository,
@@ -488,13 +473,11 @@ export class CatalogosService {
     );
 
     marcaVehiculo.nombreMarcaVehiculo = nombreMarcaVehiculo;
-    return this.marcasVehiculoRepository.save(marcaVehiculo);
+    return this.guardarCatalogo(this.marcasVehiculoRepository, idUsuario, 'CATALOGO_EDITADO', marcaVehiculo);
   }
 
-  async updateLineaVehiculo(
-    idLineaVehiculo: number,
-    dto: CreateLineaVehiculoDto,
-  ): Promise<LineaVehiculo> {
+  async updateLineaVehiculo(idLineaVehiculo: number,
+    dto: CreateLineaVehiculoDto, idUsuario: number): Promise<LineaVehiculo> {
     const marcaVehiculo = await this.findMarcaVehiculoByIdOrFail(
       dto.idMarcaVehiculo,
     );
@@ -521,13 +504,11 @@ export class CatalogosService {
     lineaVehiculo.marcaVehiculo = marcaVehiculo;
     lineaVehiculo.nombreLineaVehiculo = nombreLineaVehiculo;
 
-    return this.lineasVehiculoRepository.save(lineaVehiculo);
+    return this.guardarCatalogo(this.lineasVehiculoRepository, idUsuario, 'CATALOGO_EDITADO', lineaVehiculo);
   }
 
-  async updateTipoProcedimiento(
-    idTipoProcedimiento: number,
-    dto: UpdateTipoProcedimientoDto,
-  ): Promise<TipoProcedimiento> {
+  async updateTipoProcedimiento(idTipoProcedimiento: number,
+    dto: UpdateTipoProcedimientoDto, idUsuario: number): Promise<TipoProcedimiento> {
     const tipoProcedimiento = await this.findEntityByIdOrFail(
       this.tiposProcedimientoRepository,
       { idTipoProcedimiento },
@@ -576,13 +557,11 @@ export class CatalogosService {
     tipoProcedimiento.permiteRetencion = nextTipoProcedimiento.permiteRetencion;
     tipoProcedimiento.activo = dto.activo ?? tipoProcedimiento.activo;
 
-    return this.tiposProcedimientoRepository.save(tipoProcedimiento);
+    return this.guardarCatalogo(this.tiposProcedimientoRepository, idUsuario, 'CATALOGO_EDITADO', tipoProcedimiento);
   }
 
-  async updateOperativo(
-    idOperativo: number,
-    dto: CreateOperativoDto,
-  ): Promise<Operativo> {
+  async updateOperativo(idOperativo: number,
+    dto: CreateOperativoDto, idUsuario: number): Promise<Operativo> {
     const nombreOperativo = dto.nombreOperativo.trim();
     await this.throwIfExists(
       this.operativosRepository,
@@ -600,13 +579,11 @@ export class CatalogosService {
     );
 
     operativo.nombreOperativo = nombreOperativo;
-    return this.operativosRepository.save(operativo);
+    return this.guardarCatalogo(this.operativosRepository, idUsuario, 'CATALOGO_EDITADO', operativo);
   }
 
-  async updateEstatusInfraccion(
-    idEstatusInfraccion: number,
-    dto: CreateEstatusInfraccionDto,
-  ): Promise<EstatusInfraccion> {
+  async updateEstatusInfraccion(idEstatusInfraccion: number,
+    dto: CreateEstatusInfraccionDto, idUsuario: number): Promise<EstatusInfraccion> {
     const nombreEstatus = dto.nombreEstatus.trim();
     await this.throwIfExists(
       this.estatusInfraccionRepository,
@@ -624,10 +601,10 @@ export class CatalogosService {
     );
 
     estatusInfraccion.nombreEstatus = nombreEstatus;
-    return this.estatusInfraccionRepository.save(estatusInfraccion);
+    return this.guardarCatalogo(this.estatusInfraccionRepository, idUsuario, 'CATALOGO_EDITADO', estatusInfraccion);
   }
 
-  async updateMotivo(idMotivo: number, dto: CreateMotivoDto): Promise<Motivo> {
+  async updateMotivo(idMotivo: number, dto: CreateMotivoDto, idUsuario: number): Promise<Motivo> {
     const nombreMotivo = dto.claveMotivo.trim();
     const descripcionMotivo = dto.descripcionMotivo?.trim() || nombreMotivo;
 
@@ -649,13 +626,11 @@ export class CatalogosService {
     motivo.nombreMotivo = nombreMotivo;
     motivo.descripcionMotivo = descripcionMotivo;
 
-    return this.motivosRepository.save(motivo);
+    return this.guardarCatalogo(this.motivosRepository, idUsuario, 'CATALOGO_EDITADO', motivo);
   }
 
-  async updateEncierro(
-    idEncierro: number,
-    dto: CreateEncierroDto,
-  ): Promise<Encierro> {
+  async updateEncierro(idEncierro: number,
+    dto: CreateEncierroDto, idUsuario: number): Promise<Encierro> {
     const nombreEncierro = dto.nombreEncierro.trim();
     await this.throwIfExists(
       this.encierrosRepository,
@@ -673,7 +648,7 @@ export class CatalogosService {
     );
 
     encierro.nombreEncierro = nombreEncierro;
-    return this.encierrosRepository.save(encierro);
+    return this.guardarCatalogo(this.encierrosRepository, idUsuario, 'CATALOGO_EDITADO', encierro);
   }
 
   findRoles(): Promise<Array<Pick<Rol, 'idRol' | 'nombreRol'>>> {
@@ -689,6 +664,26 @@ export class CatalogosService {
           nombreRol: rol.nombreRol,
         })),
       );
+  }
+
+  private async guardarCatalogo<T extends ObjectLiteral>(
+    repository: Repository<T>,
+    idUsuario: number,
+    accion: 'CATALOGO_CREADO' | 'CATALOGO_EDITADO',
+    entidad: T,
+  ): Promise<T> {
+    return repository.manager.transaction(async (manager) => {
+      const repo = manager.withRepository(repository);
+      const guardado = await repo.save(entidad);
+      const id = repo.getId(guardado) as unknown;
+      if (typeof id !== 'number' && typeof id !== 'string') {
+        throw new Error('No se pudo identificar el cambio de catálogo.');
+      }
+      await auditarEventoMinimo(manager, {
+        idUsuario, accion, entidad: repo.metadata.tableName, entidadId: id,
+      });
+      return guardado;
+    });
   }
 
   private async throwIfExists<T extends ObjectLiteral>(
